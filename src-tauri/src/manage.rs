@@ -21,6 +21,7 @@ struct Mod {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Library {
+    activity: Vec<Value>,
     profiles: BTreeMap<String, BTreeMap<String, Mod>>,
     profile: String,
     mods: BTreeMap<String, Mod>,
@@ -273,6 +274,8 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             .next()
             .unwrap_or("")
             .to_owned();
+        lib.activity
+            .insert(0, json!({"time":0,"text":format!("Installed {}",name)}));
         lib.mods.insert(
             n.to_string(),
             Mod {
@@ -545,6 +548,11 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             }
         }
     }
+    if action != "list" {
+        let label = lib.mods.get(id).map(|m| m.name.as_str()).unwrap_or(id);
+        lib.activity.insert(0,json!({"time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(err)?.as_secs(),"text":format!("{} · {}",action,label)}));
+        lib.activity.truncate(80);
+    }
     if action != "list"
         || raw.is_none()
         || raw.as_deref() != Some(&serde_json::to_string(&lib).map_err(err)?)
@@ -559,7 +567,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
         )?;
     }
     Ok(
-        json!({"profiles":lib.profiles,"profile":lib.profile,"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}),
+        json!({"activity":lib.activity,"profiles":lib.profiles,"profile":lib.profile,"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}),
     )
 }
 #[tauri::command]
@@ -700,4 +708,12 @@ pub async fn profile_file(app: tauri::AppHandle, data: Option<String>) -> Result
         return Ok(Some(serde_json::from_slice(&buf).map_err(err)?));
     }
     Ok(None)
+}
+#[tauri::command]
+pub async fn approve(app: tauri::AppHandle, question: String) -> bool {
+    app.dialog()
+        .message(question)
+        .title("ModVI")
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+        .blocking_show()
 }

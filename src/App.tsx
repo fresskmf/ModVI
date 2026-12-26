@@ -19,10 +19,11 @@ function Art({item}:{item:Entry}){return <div className={"art "+(item.art||"plai
 function pref(key:string){return localStorage.getItem("modvi."+key)??localStorage.getItem("sidelane."+key)??""}
 function save(key:string,value:string){localStorage.setItem("modvi."+key,value)}
 export default function App(){
+ useEffect(()=>{document.body.classList.toggle("still",pref("motion")==="off")},[]);
  const [runner,setRunner]=useState(pref("runner")), [library,setLibrary]=useState(pref("library"));
  const [entries,setEntries]=useState<Entry[]>([]), [error,setError]=useState(""), [busy,setBusy]=useState(false);
  const [view,setView]=useState(pref("view")||"List"), [compact,setCompact]=useState(pref("compact")==="true");
- const [page,setPage]=useState("Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
+ const [page,setPage]=useState(runner&&library?"Packages":"Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
  const [adding,setAdding]=useState(false); const demo=!runner;
  const [drop,setDrop]=useState("");
@@ -76,7 +77,9 @@ export default function App(){
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and VODKA folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Packages");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Packages"? (runner&&library?<Packages key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and VODKA folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1><p>Choose your folders independently. You can inspect VODKA without creating a library.</p>
+   {page==="Packages"? (runner&&library?<Packages key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and VODKA folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
+ <label className="pref"><input type="checkbox" defaultChecked={pref("art")!=="off"} onChange={e=>save("art",e.target.checked?"on":"off")}/>Load public GitHub artwork</label>
+ <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect VODKA without creating a library.</p>
    {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"VODKA installation"}</h2>
    <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select the folder containing vodka.exe. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
    <code>{(isLib?library:runner)||"No folder selected"}</code>

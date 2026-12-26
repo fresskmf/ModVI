@@ -11,3 +11,18 @@
 .packages progress{width:100%;accent-color:var(--a)}
 .packages code{padding:3px}
 .packages label{height:auto;padding:8px}
+.packages .banner{padding:20px 26px;margin:12px 0}
+.packages .banner h1{font-size:26px}
+.packages .cover{float:left;width:154px;margin:0 18px 8px 0}
+.packages .cover img,.packages .cover .art{border-radius:10px;width:100%;height:83px;object-fit:cover;margin-bottom:6px}
+.packages .cover label{font-size:12px;justify-content:center;cursor:pointer}
+.packages .cover input{position:absolute;width:1px;opacity:0;padding:0}
+.packages .cover label:focus-within{outline:2px solid var(--a)}
+.packages aside{display:flow-root}
+.packages aside>.actions{clear:both;padding-top:8px}
+.packages [role=status]{color:var(--a)}
+.setup .pref{justify-content:flex-start;margin:12px 0;padding:10px}
+.setup .pref input{width:18px;accent-color:var(--a)}
+.still *{animation:none!important;transition:none!important}
+.packages button{overflow-wrap:anywhere;max-width:100%}
+@media(max-width:900px){.packages .cover{width:118px}}

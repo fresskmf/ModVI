@@ -64,7 +64,7 @@ export default function AddMod({drop,runner,library,close,refresh}:Props){
  return <dialog ref={dialog} className="addmod" aria-labelledby="mod-title" onCancel={e=>{e.preventDefault();dismiss()}}>
  <div className="line"><h2 id="mod-title">{done?"Files verified":records?"Install history":preview?"Review installation":"Add mod"}</h2>
  <button aria-label="Close" disabled={!!busy} onClick={dismiss}><X/></button></div>
- {busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}
+ {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
  <fieldset disabled={!!busy}>
  {done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
  <p>Open VODKA and check the native mods switches. In-game loading is still unverified.</p>

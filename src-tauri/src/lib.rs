@@ -186,6 +186,7 @@ pub fn run() {
             install::extras::drop_package,
             install::extras::guide,
             install::manage::manage,
+            install::manage::approve,
             install::manage::profile_file,
             github::github_preview,
             github::check_release,

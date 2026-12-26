@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 — Add artwork, activity, release notes and a review queue
+
+Choose custom artwork or load public GitHub cards. Filter packages, review release notes, see recent activity and queue update downloads before applying changes. Settings control artwork and motion.
+
 ## 0.6.0 — Snapshot package profiles and synchronize external edits
 
 Save, duplicate, delete and switch profiles. Vanilla disables managed files. Previous captures the last setup. JSON exchange checks local package and configuration hashes, without bundling private files.
