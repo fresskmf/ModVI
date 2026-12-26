@@ -4,7 +4,7 @@ import AddMod from "./AddMod";
 import metadata from "../package.json";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
+import { Download, GitFork, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
 import "./App.css";
 
 type Entry = {path:string;kind:string;size:number;name?:string;version?:string;art?:string};
@@ -23,7 +23,7 @@ export default function App(){
  const [runner,setRunner]=useState(pref("runner")), [library,setLibrary]=useState(pref("library"));
  const [entries,setEntries]=useState<Entry[]>([]), [error,setError]=useState(""), [busy,setBusy]=useState(false);
  const [view,setView]=useState(pref("view")||"List"), [compact,setCompact]=useState(pref("compact")==="true");
- const [page,setPage]=useState(runner&&library?"Packages":"Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
+ const [page,setPage]=useState("Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
  const [adding,setAdding]=useState(false); const demo=!runner;
  const [runnerLabel,setLabel]=useState("Runner"),[report,setReport]=useState("");
@@ -58,7 +58,7 @@ export default function App(){
    setBusy(true);setError("");
    try{
     const path=await invoke<string|null>("choose_folder",{library:isLib});
-    if(path){save(isLib?"library":"runner",path);if(isLib)setLibrary(path);else{setRunner(path);navigate(library?"Packages":"Library")}}
+    if(path){save(isLib?"library":"runner",path);if(isLib)setLibrary(path);else{setRunner(path);navigate("Library")}}
    }catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function refresh(){bump(v=>v+1);
@@ -79,21 +79,21 @@ export default function App(){
  return <div className={compact?"app compact":"app"}>
    <nav><div className="logo"><img src="/mark.svg" alt="ModVI"/><strong>Mod<span>VI</span></strong></div>
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
-   {nav("Packages",<Box/>)}{nav("Library",<Library/>)}{nav("Favorites",<Star/>)}
+   {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("My Forks",<GitFork/>)}{nav("Inventory",<Box/>)}{nav("Favorites",<Star/>)}
    <div className="push"/>{nav("Settings",<Settings/>)}<small>{metadata.version}</small></nav>
-   <main><header><Gamepad2/> {runnerLabel} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":"Local inventory"}</small>
+   <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":"ModVI "+metadata.version}</small>
    <button disabled={busy} onClick={()=>navigate("Settings")}><FolderOpen/> Folders</button>
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {adding&&<AddMod runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Packages");await refresh()}}/>}
+   {adding&&<AddMod runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Packages"? (runner&&library?<Packages key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
+   {(["Updates","Changes","Profiles","My Forks"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
  <label className="pref"><input type="checkbox" defaultChecked={pref("art")!=="off"} onChange={e=>save("art",e.target.checked?"on":"off")}/>Load public GitHub artwork</label>
  <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect a runner without creating a library.</p>
-   <aside><h2>Keystone · optional</h2><p>Inspect manifests in the game folder. Doctor uses Keystone’s own configured game and port. Native launch stays unchanged.</p>
+   <aside><h2>Keystone · experimental</h2><p>Inspect manifests in the game folder. Doctor uses Keystone’s own configured game and port. Native launch stays unchanged.</p>
  <div className="line"><button disabled={busy} onClick={()=>inspect(false)}>Read manifests</button><button disabled={busy} onClick={()=>inspect(true)}>Run doctor…</button></div>
  {report&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report}</pre>}</aside>
  {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"Runner installation"}</h2>
-   <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select a folder containing vodka.exe, vodka-continued.exe or larp-launcher.exe. Verify the native mods layout first. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
+   <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select a folder containing vodka.exe, vodka-continued.exe or larp-launcher.exe. Continued and LARP support is experimental. Verify the native mods layout first. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
    <code>{(isLib?library:runner)||"No folder selected"}</code>
    <div className="line"><button disabled={busy} onClick={()=>choose(isLib)}><FolderOpen/> Choose folder</button>
    {(isLib?library:runner)&&<button disabled={busy} onClick={()=>{save(isLib?"library":"runner","");if(isLib)setLibrary("");else setRunner("")}}>Disconnect</button>}</div></aside>)}

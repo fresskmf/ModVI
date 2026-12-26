@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.5 — Native switches and personal builds
+
+- Combine package management in Library and keep file-level troubleshooting in Inventory. Add Updates, Changes, Profiles and My Forks.
+- Use the original VODKA .disabled convention for managed top-level DLL and ASI files. Review external edits and warn about unmanaged files when applying Vanilla.
+- Review incomplete installs and remove only unchanged new files. Compare and keep existing settings on reinstall. Edit tracked text settings with undo.
+- Preserve exported snapshots in the original runner library and estimate cleanup before approving it. Keep personal builds separate from upstream releases.
+- Offer approved Windows VISE and Modmee ZIP downloads and compare expected binaries against published packages. Keep external setup manual.
+- Keep other runners and Keystone experimental. In-game loading, FPS and installer behavior require separate validation.
+
 ## 0.9.0 — Copy packages between runners and inspect Keystone setups
 
 Experimental shared-layout runner detection, disabled migration copies, personal compatibility ratings, manifest previews and optional Keystone diagnostics.

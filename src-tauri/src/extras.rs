@@ -109,22 +109,37 @@ pub async fn drop_package(
         .map_err(err)??;
     prepare(&state, runner, library, source, files)
 }
+pub(crate) fn required(vise: bool) -> &'static [&'static str] {
+    if vise {
+        &["vise_core.dll", "xinput1_4.dll", "ViceHook.dll"]
+    } else {
+        &[
+            "plugins/modmee.asi",
+            "plugins/modmee_core/modmee_core.dll",
+            "plugins/modmee_core/modmee_garment.exe",
+        ]
+    }
+}
+pub(crate) fn presence(root: &Path, vise: bool) -> Vec<String> {
+    required(vise)
+        .iter()
+        .filter(|f| !root.join(f).is_file())
+        .map(|f| f.to_string())
+        .collect()
+}
 #[tauri::command]
 pub async fn guide(app: tauri::AppHandle, kind: String, runner: PathBuf) -> Result<String> {
     if kind == "check" {
-        let paths: Vec<String> = crate::scan(&runner)?
-            .into_iter()
-            .map(|e| e.path)
-            .filter(|p| {
-                let s = p.to_lowercase();
-                s.contains("vise") || s.contains("modmee")
+        let mut lines = vec![];
+        for (name, vise) in [("VISE", true), ("Modmee", false)] {
+            let missing = presence(&runner, vise);
+            lines.push(if missing.is_empty() {
+                format!("{name} · expected files present. Verify version separately.")
+            } else {
+                format!("{name} · missing or disabled: {}", missing.join(", "))
             })
-            .collect();
-        return Ok(if paths.is_empty() {
-            "No matching filenames under mods or plugins. Check the VISE folder.".into()
-        } else {
-            paths.join(", ")
-        });
+        }
+        return Ok(lines.join("\n"));
     }
     if kind == "vise" || kind == "modmee" {
         let url = if kind == "vise" {
@@ -141,6 +156,12 @@ pub async fn guide(app: tauri::AppHandle, kind: String, runner: PathBuf) -> Resu
         .map_err(err)?;
         return Ok(
             "Opened official releases. Download and extract the trusted package separately.".into(),
+        );
+    }
+    if !presence(&runner, true).is_empty() {
+        return Err(
+            "VISE files missing or disabled. Check the selected runner and install VISE first."
+                .into(),
         );
     }
     let Some(file) = app
@@ -162,12 +183,12 @@ pub async fn guide(app: tauri::AppHandle, kind: String, runner: PathBuf) -> Resu
     }
     let files = local(&payload)?;
     let matches = || {
-        files
-            .iter()
-            .filter(|(p, _)| {
-                p.to_lowercase().ends_with(".asi") || p.to_lowercase().ends_with(".dll")
+        required(false).iter().all(|p| {
+            files.iter().any(|(f, b)| {
+                Some(f.as_str()) == p.strip_prefix("plugins/")
+                    && fs::read(runner.join(p)).is_ok_and(|x| x == *b)
             })
-            .any(|(p, b)| fs::read(runner.join("plugins").join(p)).is_ok_and(|x| x == *b))
+        })
     };
     let before = matches();
     if !app.dialog().message(format!("Run {}? Only continue if you trust this external installer. Close VODKA first. Confirm the VISE destination. ModVI cannot undo external changes.",file.display())).buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel).blocking_show(){return Err("Setup canceled.".into())}
@@ -176,7 +197,7 @@ pub async fn guide(app: tauri::AppHandle, kind: String, runner: PathBuf) -> Resu
         .status()
         .map_err(err)?;
     Ok(if status.success() && !before && matches() {
-        "A matching new plugin was found. Verify with F5 in game."
+        "All required Modmee binaries now match. Verify with F5 in game."
     } else {
         "Update unconfirmed. Check the VISE directory and installer log."
     }

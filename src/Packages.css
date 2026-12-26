@@ -26,3 +26,24 @@
 .still *{animation:none!important;transition:none!important}
 .packages button{overflow-wrap:anywhere;max-width:100%}
 @media(max-width:900px){.packages .cover{width:118px}}
+nav{overflow-y:auto}
+.packages .collection{display:grid;gap:12px;min-width:0}
+.collection aside{min-width:0;display:flow-root}
+.collection.Grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.collection.Grid .cover{float:none;width:100%}
+.collection.Grid .cover img,.collection.Grid .cover .art{height:138px}
+.collection.Grid .expanded{grid-column:1/-1}
+.collection.Table aside:not(.expanded){padding:10px 14px}
+.collection.Table aside:not(.expanded) .cover{display:none}
+.collection.Table h2{font-size:15px}
+.collection.Table p{margin:2px 0}
+.collection .expanded{border-color:var(--a)}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.compare>div{min-width:0}
+.compare pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:190px;overflow:auto}
+.packages .warn{overflow-wrap:anywhere}
+
+.settingsEdit{position:fixed;inset:0;z-index:12;background:#070a10cc;display:grid;place-items:center}
+.settingsEdit aside{width:min(790px,90vw);max-height:90vh;overflow:auto}
+.settingsEdit textarea{width:100%;height:48vh;resize:vertical;tab-size:4;font:14px/1.55 Consolas,monospace;background:#10151d;color:#eef2fd;padding:16px;border:1px solid var(--line);border-radius:8px}
+.settingsEdit textarea:focus{outline:1px solid var(--a)}

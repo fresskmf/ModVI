@@ -286,6 +286,7 @@ pub fn run() {
             install::manage::manage,
             runner_label,
             keystone,
+            github::dependency,
             install::manage::approve,
             install::manage::build_folder,
             install::manage::profile_file,

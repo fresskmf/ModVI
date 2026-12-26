@@ -29,9 +29,20 @@ pub struct Receipt {
 }
 #[derive(Serialize)]
 pub struct Preview {
+    kept: Vec<Existing>,
     token: u64,
     receipt: Receipt,
     runner: PathBuf,
+}
+#[derive(Clone, Serialize)]
+struct Existing {
+    path: String,
+    hash: String,
+    current: String,
+    defaults: String,
+}
+fn snippet(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(&bytes[..bytes.len().min(16384)]).into_owned()
 }
 struct Package {
     preview: Preview,
@@ -234,7 +245,7 @@ fn open_db(library: &Path) -> Result<Connection> {
         return Err("Choose a ModVI library in Settings first.".into());
     }
     let db = database(library)?;
-    db.execute_batch("CREATE TABLE IF NOT EXISTS installs(id INTEGER PRIMARY KEY, runner TEXT, receipt TEXT, complete INTEGER DEFAULT 0);").map_err(err)?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS installs(id INTEGER PRIMARY KEY, runner TEXT, receipt TEXT, complete INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS preserved(install_id INTEGER PRIMARY KEY,paths TEXT NOT NULL);").map_err(err)?;
     Ok(db)
 }
 pub fn prepare(
@@ -248,15 +259,31 @@ pub fn prepare(
     let runner = runner.canonicalize().map_err(err)?;
     let library = library.canonicalize().map_err(err)?;
     open_db(&library)?;
-    let receipt = Receipt {
+    let mut kept = vec![];
+    let mut receipt = Receipt {
         source,
         files: data.iter().map(|x| x.0.clone()).collect(),
         hashes: data.iter().map(|x| digest(&x.1)).collect(),
         bytes: data.iter().map(|x| x.1.len() as u64).sum(),
     };
-    validate(&runner, &receipt.files)?;
+    for (idx, (f, bytes)) in data.iter().enumerate() {
+        if manage::config(f)
+            && let Some(previous) = manage::read(&runner, f)?
+        {
+            let hash = digest(&previous);
+            receipt.hashes[idx] = hash.clone();
+            kept.push(Existing {
+                path: f.clone(),
+                hash,
+                current: snippet(&previous),
+                defaults: snippet(bytes),
+            });
+        }
+    }
+    validate_preview(&runner, &receipt, &kept)?;
     let token = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let preview = Preview {
+        kept: kept.clone(),
         token,
         runner: runner.clone(),
         receipt: receipt.clone(),
@@ -267,6 +294,7 @@ pub fn prepare(
         data,
     });
     Ok(Preview {
+        kept,
         token,
         runner,
         receipt,
@@ -309,24 +337,71 @@ pub fn discard(state: tauri::State<Pending>) {
     }
 }
 
+fn validate_preview(runner: &Path, receipt: &Receipt, kept: &[Existing]) -> Result<()> {
+    let mut fresh = vec![];
+    for f in &receipt.files {
+        if let Some(old) = kept.iter().find(|k| k.path == *f) {
+            if manage::read(runner, f)?.as_deref().map(digest) != Some(old.hash.clone()) {
+                return Err(format!(
+                    "Settings changed since preview: {f}. Inspect again."
+                ));
+            }
+        } else {
+            fresh.push(f.clone())
+        }
+        if manage::native_file(f)
+            && target(runner, &format!("{f}.disabled"))?
+                .try_exists()
+                .map_err(err)?
+        {
+            return Err(format!("Disabled plugin already exists: {f}"));
+        }
+    }
+    validate(runner, &fresh)
+}
 fn apply(pack: Package) -> Result<()> {
     let _guard = manage::LOCK.lock().map_err(err)?;
     let Preview {
-        runner, receipt, ..
+        runner,
+        receipt,
+        kept,
+        ..
     } = pack.preview;
     let db = open_db(&pack.library)?;
-    validate(&runner, &receipt.files)?;
+    validate_preview(&runner, &receipt, &kept)?;
+    if db
+        .query_row(
+            "SELECT count(*) FROM installs WHERE runner=?1 AND complete=0",
+            [runner.to_string_lossy()],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(err)?
+        > 0
+    {
+        return Err("Review interrupted installs in Changes first.".into());
+    }
     manage::reserve_check(&db, &runner, &receipt.files)?;
     let encoded = serde_json::to_string(&receipt).map_err(err)?;
-    db.execute(
+    let tx = db.unchecked_transaction().map_err(err)?;
+    tx.execute(
         "INSERT INTO installs(runner,receipt) VALUES(?1,?2)",
         params![runner.to_string_lossy(), encoded],
     )
     .map_err(err)?;
-    let id = db.last_insert_rowid();
+    let id = tx.last_insert_rowid();
+    let preserved: Vec<_> = kept.iter().map(|k| &k.path).collect();
+    tx.execute(
+        "INSERT OR REPLACE INTO preserved VALUES(?1,?2)",
+        params![id, serde_json::to_string(&preserved).map_err(err)?],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)?;
     let mut created = Vec::new();
     let outcome = (|| -> Result<()> {
         for (f, bytes) in pack.data {
+            if kept.iter().any(|k| k.path == f) {
+                continue;
+            }
             let dst = target(&runner, &f)?;
             fs::create_dir_all(dst.parent().unwrap()).map_err(err)?;
             let mut handle = fs::OpenOptions::new()
@@ -340,6 +415,11 @@ fn apply(pack: Package) -> Result<()> {
             drop(handle);
             if fs::read(&dst).map_err(err)? != bytes {
                 return Err(format!("Verification failed for {f}"));
+            }
+        }
+        for (f, h) in receipt.files.iter().zip(&receipt.hashes) {
+            if manage::read(&runner, f)?.as_deref().map(digest).as_ref() != Some(h) {
+                return Err(format!("Changed during installation: {f}"));
             }
         }
         db.execute("UPDATE installs SET complete=1 WHERE id=?1", [id])

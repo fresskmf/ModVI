@@ -8,6 +8,10 @@ type Files = BTreeMap<String, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Mod {
+    previous_settings: Files,
+    native: bool,
+    parked: HashSet<String>,
+    builds: Vec<Version>,
     compatibility: String,
     fork: Option<Version>,
     official: Option<Version>,
@@ -25,6 +29,7 @@ struct Mod {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Library {
+    exports: BTreeMap<String, BTreeMap<String, Mod>>,
     activity: Vec<Value>,
     profiles: BTreeMap<String, BTreeMap<String, Mod>>,
     profile: String,
@@ -49,16 +54,11 @@ fn swap_version(m: &mut Mod, mut next: Version) {
         files: m.files.clone(),
     };
     m.history.insert(0, old);
-    m.history.truncate(if m.retain == 0 {
-        2
-    } else {
-        m.retain.saturating_sub(1)
-    });
     m.source = next.source;
     m.files = next.files;
     m.next = None;
 }
-fn config(p: &str) -> bool {
+pub(super) fn config(p: &str) -> bool {
     matches!(
         p.rsplit('.')
             .next()
@@ -68,7 +68,7 @@ fn config(p: &str) -> bool {
         "ini" | "cfg" | "json" | "toml" | "yaml" | "yml" | "xml"
     )
 }
-fn read(root: &Path, p: &str) -> Result<Option<Vec<u8>>> {
+pub(super) fn read(root: &Path, p: &str) -> Result<Option<Vec<u8>>> {
     let path = target(root, p)?;
     if !path.try_exists().map_err(err)? {
         return Ok(None);
@@ -103,17 +103,41 @@ fn check_owners(mods: &BTreeMap<String, Mod>) -> Result<()> {
     for m in mods.values() {
         for f in m.files.keys() {
             valid(f)?;
-            if !paths.insert(f.to_lowercase()) {
+            if !paths.insert(f.to_lowercase())
+                || (native_file(f) && !paths.insert(format!("{f}.disabled").to_lowercase()))
+            {
                 return Err(format!("Shared file conflict: {f}"));
             }
         }
     }
     Ok(())
 }
+pub(super) fn native_file(f: &str) -> bool {
+    !f.contains('/')
+        && matches!(
+            f.rsplit('.').next().unwrap_or("").to_lowercase().as_str(),
+            "dll" | "asi"
+        )
+}
+fn placed(m: &Mod, f: &str) -> Option<String> {
+    if m.disabled && !m.native {
+        return None;
+    }
+    Some(
+        if native_file(f) && ((m.native && m.disabled) || m.parked.contains(f)) {
+            format!("{f}.disabled")
+        } else {
+            f.into()
+        },
+    )
+}
 fn deployed(mods: &BTreeMap<String, Mod>) -> Files {
     mods.values()
-        .filter(|m| !m.disabled)
-        .flat_map(|m| m.files.clone())
+        .flat_map(|m| {
+            m.files
+                .iter()
+                .filter_map(move |(f, h)| placed(m, f).map(|p| (p, h.clone())))
+        })
         .collect()
 }
 fn put(root: &Path, p: &str, data: &[u8]) -> Result<()> {
@@ -295,32 +319,144 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     drop(q);
     check_owners(&lib.mods)?;
     let mut issues: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let original = crate::runner_name(root) == Some("VODKA");
+    let mut interrupted = vec![];
+    let mut q=db.prepare("SELECT i.id,i.receipt,p.paths FROM installs i LEFT JOIN preserved p ON p.install_id=i.id WHERE i.runner=?1 AND i.complete=0").map_err(err)?;
+    let rows = q
+        .query_map([&key], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(err)?;
+    for row in rows {
+        let (n, raw, keep) = row.map_err(err)?;
+        let receipt: Receipt = serde_json::from_str(&raw).map_err(err)?;
+        let kept: Vec<String> =
+            serde_json::from_str(keep.as_deref().unwrap_or("[]")).map_err(err)?;
+        let mut lines = vec![];
+        let mut remove = Files::new();
+        for (f, h) in receipt.files.iter().zip(&receipt.hashes) {
+            let state = if kept.contains(f) {
+                "Keep existing"
+            } else {
+                match read(root, f)? {
+                    None => "Absent",
+                    Some(b) if digest(&b) == *h => {
+                        remove.insert(f.clone(), h.clone());
+                        "Remove"
+                    }
+                    Some(_) => "Keep modified",
+                }
+            };
+            lines.push(format!("{state} · {f}"))
+        }
+        let token = digest(serde_json::to_string(&remove).map_err(err)?.as_bytes());
+        if action == "recoverInstall" && id == n.to_string() {
+            reserve_check(&db, root, &remove.keys().cloned().collect::<Vec<_>>())?;
+            if arg != token {
+                return Err("Files changed. Rescan before recovery.".into());
+            }
+            for (f, h) in &remove {
+                if read(root, f)?.as_deref().map(digest).as_ref() != Some(h) {
+                    return Err("External edit during recovery.".into());
+                }
+                fs::remove_file(target(root, f)?).map_err(err)?;
+            }
+            db.execute("DELETE FROM installs WHERE id=?1 AND complete=0", [n])
+                .map_err(err)?;
+            return Ok(json!({"recovered":n}));
+        }
+        interrupted
+            .push(json!({"id":n.to_string(),"source":receipt.source,"lines":lines,"token":token}));
+    }
+    drop(q);
+    if !interrupted.is_empty() && action != "list" {
+        return Err("Review interrupted installation in Changes.".into());
+    }
     let mut actual = Files::new();
     for (k, m) in &lib.mods {
         for (p, h) in &m.files {
-            let bytes = read(root, p)?;
-            if let Some(b) = &bytes {
-                let hash = digest(b);
-                if &hash == h {
-                    store(&db, b)?;
-                }
-                actual.insert(p.clone(), hash);
+            let expected = placed(m, p);
+            let mut paths = vec![p.clone()];
+            if original && native_file(p) {
+                paths.push(format!("{p}.disabled"))
             }
-            if (m.disabled && bytes.is_some()) || (!m.disabled && actual.get(p) != Some(h)) {
-                issues.entry(k.clone()).or_default().push(format!(
-                    "{} · {p}",
-                    if bytes.is_some() {
-                        "Changed"
-                    } else {
-                        "Missing"
+            for path in paths {
+                let bytes = read(root, &path)?;
+                if let Some(b) = &bytes {
+                    let hash = digest(b);
+                    if &hash == h {
+                        store(&db, b)?;
                     }
-                ))
+                    actual.insert(path.clone(), hash);
+                }
+                let wanted = expected.as_ref() == Some(&path);
+                if (!wanted && bytes.is_some()) || (wanted && actual.get(&path) != Some(h)) {
+                    issues.entry(k.clone()).or_default().push(format!(
+                        "{} · {path}",
+                        if !wanted {
+                            "Unexpected"
+                        } else if bytes.is_some() {
+                            "Changed"
+                        } else {
+                            "Missing"
+                        }
+                    ))
+                }
             }
         }
     }
     let mut before = deployed(&lib.mods);
     let mut desired = None;
     match action {
+        "readConfig" | "saveConfig" | "undoConfig" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing package")?;
+            let f = arg["path"].as_str().ok_or("Choose a settings file")?;
+            if !config(f) || issues.contains_key(id) {
+                return Err(
+                    "Choose a tracked configuration and resolve external edits first.".into(),
+                );
+            }
+            let h = m.files.get_mut(f).ok_or("Unknown settings file")?;
+            let bytes = blob(&db, h)?;
+            if bytes.len() > 512 * 1024 || bytes.contains(&0) {
+                return Err("Use an external editor for this file.".into());
+            }
+            let text =
+                String::from_utf8(bytes).map_err(|_| "Only UTF-8 settings can be edited here.")?;
+            if action == "readConfig" {
+                return Ok(json!({"text":text,"hash":h}));
+            }
+            if arg["hash"] != *h {
+                return Err("Settings changed. Reopen the editor.".into());
+            }
+            let new = if action == "undoConfig" {
+                m.previous_settings
+                    .get(f)
+                    .cloned()
+                    .ok_or("No previous settings")?
+            } else {
+                let value = arg["text"].as_str().ok_or("Missing settings")?;
+                if value.len() > 512 * 1024 || value.contains('\0') {
+                    return Err("Invalid or oversized settings.".into());
+                }
+                let value = if text.contains("\r\n") {
+                    value.replace("\r\n", "\n").replace('\n', "\r\n")
+                } else {
+                    value.to_string()
+                };
+                if f.to_lowercase().ends_with(".json") {
+                    serde_json::from_str::<Value>(value.trim_start_matches('\u{feff}'))
+                        .map_err(err)?;
+                }
+                store(&db, value.as_bytes())?
+            };
+            m.previous_settings.insert(f.into(), h.clone());
+            *h = new;
+        }
         "compatibility" => {
             let status = arg.as_str().ok_or("Choose compatibility")?;
             if !matches!(status, "Unknown" | "Working" | "Incompatible") {
@@ -350,6 +486,8 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 }
                 blob(&db, h)?;
             }
+            package.native = false;
+            package.parked.clear();
             package.disabled = true;
             package.next = None;
             package.compatibility.clear();
@@ -363,6 +501,115 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             lib.mods.insert(new_id, package);
         }
         "list" | "recover" => {}
+        "estimate" | "clean" => {
+            let tx = db.unchecked_transaction().map_err(err)?;
+            let mut count = 0;
+            for m in lib.mods.values_mut() {
+                if m.pin || m.official.is_some() {
+                    continue;
+                }
+                let keep = if m.retain == 0 { 2 } else { m.retain - 1 };
+                count += m.history.len().saturating_sub(keep);
+                m.history.truncate(keep);
+            }
+            let mut refs = HashSet::new();
+            fn mark(v: &Value, refs: &mut HashSet<String>) {
+                match v {
+                    Value::Object(map) => {
+                        for val in map.values() {
+                            mark(val, refs)
+                        }
+                    }
+                    Value::Array(list) => {
+                        for val in list {
+                            mark(val, refs)
+                        }
+                    }
+                    Value::String(t) if t.len() == 64 => {
+                        refs.insert(t.clone());
+                    }
+                    _ => (),
+                }
+            }
+            mark(&json!(lib), &mut refs);
+            for sql in [
+                "SELECT state FROM managed WHERE root<>?1",
+                "SELECT changes FROM recovery WHERE ?1 IS NOT NULL",
+                "SELECT receipt FROM installs WHERE complete=0 AND ?1 IS NOT NULL",
+            ] {
+                let mut q = tx.prepare(sql).map_err(err)?;
+                for row in q
+                    .query_map([&key], |r| r.get::<_, String>(0))
+                    .map_err(err)?
+                {
+                    mark(
+                        &serde_json::from_str(&row.map_err(err)?).map_err(err)?,
+                        &mut refs,
+                    )
+                }
+            }
+            let mut trash = vec![];
+            let mut bytes = 0i64;
+            {
+                let mut q = tx
+                    .prepare("SELECT hash,length(data) FROM content ORDER BY hash")
+                    .map_err(err)?;
+                for row in q
+                    .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+                    .map_err(err)?
+                {
+                    let (hash, size) = row.map_err(err)?;
+                    if !refs.contains(&hash) {
+                        trash.push(hash);
+                        bytes += size
+                    }
+                }
+            }
+            let token = digest(
+                serde_json::to_string(&json!([trash, count, bytes, key, raw]))
+                    .map_err(err)?
+                    .as_bytes(),
+            );
+            if action == "estimate" {
+                return Ok(json!({"count":count,"bytes":bytes,"blobs":trash.len(),"token":token}));
+            }
+            if arg != token {
+                return Err("Library changed. Run the estimate again.".into());
+            }
+            tx.execute(
+                "UPDATE managed SET state=?1 WHERE root=?2",
+                params![serde_json::to_string(&lib).map_err(err)?, key],
+            )
+            .map_err(err)?;
+            for hash in trash {
+                tx.execute("DELETE FROM content WHERE hash=?1", [hash])
+                    .map_err(err)?;
+            }
+            tx.commit().map_err(err)?;
+            return Ok(json!({"bytes":bytes}));
+        }
+        "export" => {
+            if id.is_empty() && !issues.is_empty() {
+                return Err("Resolve external edits before exporting.".into());
+            }
+            let mut snapshot = if id.is_empty() {
+                lib.mods.clone()
+            } else {
+                lib.profiles.get(id).cloned().ok_or("Unknown profile")?
+            };
+            for item in snapshot.values_mut() {
+                item.next = None;
+                item.history.clear();
+                item.builds.clear();
+                for hash in item.files.values() {
+                    blob(&db, hash)?;
+                }
+            }
+            let hash = digest(serde_json::to_vec(&snapshot).map_err(err)?.as_slice());
+            lib.exports.insert(hash.clone(), snapshot);
+            deploy(&db, root, &key, before.clone(), before, &lib)?;
+            return Ok(json!({"modvi":1,"snapshot":hash,"name":id}));
+        }
         "snapshot" | "duplicate" | "import" => {
             let name = id.trim();
             if name.is_empty()
@@ -384,26 +631,28 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 return Err("Resolve external changes before saving.".into());
             }
             if action == "import" {
-                let spec: Vec<Value> = serde_json::from_value(arg).map_err(err)?;
-                let mut chosen = HashSet::new();
-                for m in snap.values_mut() {
-                    m.disabled = true
-                }
-                for v in spec {
-                    let (key, m) = snap
-                        .iter_mut()
-                        .find(|(_, m)| {
-                            v["name"] == m.name
-                                && v["source"] == m.source
-                                && v["files"] == json!(m.files)
-                        })
-                        .ok_or(
-                            "Missing exact package or settings. Import the matching files first.",
-                        )?;
-                    if !chosen.insert(key.clone()) {
-                        return Err("Duplicate package in profile.".into());
+                if let Some(hash) = arg["snapshot"].as_str() {
+                    snap = lib
+                        .exports
+                        .get(hash)
+                        .cloned()
+                        .ok_or("Use the original runner and library containing this export.")?;
+                } else {
+                    let spec: Vec<Value> = serde_json::from_value(arg).map_err(err)?;
+                    let mut chosen = HashSet::new();
+                    for m in snap.values_mut() {
+                        m.disabled = true;
+                        m.native = false;
+                        m.parked.clear()
                     }
-                    m.disabled = v["disabled"].as_bool().ok_or("Invalid deployment state")?;
+                    for v in spec {
+                        let (key,m)=snap.iter_mut().find(|(_,m)|v["name"]==m.name && v["source"]==m.source && v["files"]==json!(m.files)).ok_or("Missing exact package or settings. Import the matching files first.")?;
+                        if !chosen.insert(key.clone()) {
+                            return Err("Duplicate package in profile.".into());
+                        }
+                        m.disabled = v["disabled"].as_bool().ok_or("Invalid deployment state")?;
+                        m.native = original && m.files.keys().any(|f| native_file(f));
+                    }
                 }
             }
             for m in snap.values_mut() {
@@ -430,9 +679,33 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             for (k, m) in &lib.mods {
                 snap.entry(k.clone()).or_insert_with(|| {
                     let mut off = m.clone();
+                    off.native = original && off.files.keys().any(|f| native_file(f));
+                    off.parked.clear();
                     off.disabled = true;
                     off
                 });
+            }
+            for (k, entry) in &mut snap {
+                if let Some(active) = lib.mods.get(k) {
+                    if let Some(v) = &active.fork {
+                        entry.fork = Some(v.clone());
+                        entry.dev = active.dev.clone();
+                    }
+                    let mut versions = active.builds.clone();
+                    if active.official.is_some() {
+                        versions.insert(
+                            0,
+                            Version {
+                                source: active.source.clone(),
+                                files: active.files.clone(),
+                            },
+                        );
+                    }
+                    for v in versions.into_iter().rev() {
+                        entry.builds.retain(|b| b.source != v.source);
+                        entry.builds.insert(0, v);
+                    }
+                }
             }
             lib.mods = snap;
             lib.profile = id.into();
@@ -448,12 +721,13 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 }
                 "retain" => {
                     m.retain = arg.as_u64().unwrap_or(3).clamp(1, 20) as usize;
-                    m.history.truncate(m.retain - 1)
                 }
                 "cancel" => m.next = None,
                 _ => {
                     if m.official.is_some() || m.pin || issues.contains_key(id) {
-                        return Err("Resolve edits and unpin first.".into());
+                        return Err(
+                            "Restore the official package, resolve edits and unpin first.".into(),
+                        );
                     }
                     let i = arg.as_u64().ok_or("Missing version")? as usize;
                     if i >= m.history.len() {
@@ -478,32 +752,71 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 files.insert(f, store(&db, &b)?);
             }
             m.dev = path.to_string_lossy().into_owned();
-            m.fork = Some(Version {
-                source: format!("Local build · {}", m.dev),
-                files,
-            });
+            let fingerprint = digest(&serde_json::to_vec(&files).map_err(err)?);
+            let source = format!("Personal · {}", &fingerprint[..10]);
+            if let Some(old) = m.fork.clone() {
+                if old.source != source && !m.builds.iter().any(|b| b.source == old.source) {
+                    m.builds.insert(0, old)
+                }
+            }
+            if let Some(saved) = m
+                .builds
+                .iter()
+                .find(|v| v.source == source)
+                .or_else(|| m.fork.as_ref().filter(|v| v.source == source))
+            {
+                for (f, h) in &saved.files {
+                    if config(f) {
+                        files.insert(f.clone(), h.clone());
+                    }
+                }
+            }
+            if m.official.is_some() && m.source == source {
+                files = m.files.clone()
+            }
+            m.fork = Some(Version { source, files });
         }
         "switchBuild" => {
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
             if m.pin || issues.contains_key(id) || m.next.is_some() {
                 return Err("Resolve edits, discard staged updates and unpin first.".into());
             }
-            let mut next = if arg == "official" {
+            let current = Version {
+                source: m.source.clone(),
+                files: m.files.clone(),
+            };
+            if m.official.is_some() {
+                m.builds.retain(|b| b.source != current.source);
+                m.builds.insert(0, current.clone());
+                if let Some(fork) = &mut m.fork
+                    && fork.source == current.source
+                {
+                    *fork = current.clone()
+                }
+            }
+            let next = if arg == "official" {
                 m.official.take().ok_or("No original package")?
             } else {
                 if m.official.is_none() {
-                    m.official = Some(Version {
-                        source: m.source.clone(),
-                        files: m.files.clone(),
-                    });
+                    m.official = Some(current);
                 }
-                m.fork.clone().ok_or("Link a build first")?
+                if arg == "fork" {
+                    let linked = m.fork.clone().ok_or("Link a build first")?;
+                    m.builds
+                        .iter()
+                        .find(|b| b.source == linked.source)
+                        .cloned()
+                        .unwrap_or(linked)
+                } else {
+                    m.builds
+                        .iter()
+                        .find(|b| b.source == arg)
+                        .cloned()
+                        .ok_or("Build unavailable")?
+                }
             };
-            for (f, h) in &m.files {
-                if config(f) {
-                    next.files.insert(f.clone(), h.clone());
-                }
-            }
+            m.parked.retain(|f| next.files.contains_key(f));
+            m.previous_settings.clear();
             m.files = next.files;
             m.source = next.source;
         }
@@ -557,10 +870,26 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             for f in arg.as_array().ok_or("Select files")? {
                 let f = f.as_str().ok_or("Select files")?;
                 let b = read(root, f)?.ok_or("File missing")?;
-                m.files.insert(f.into(), store(&db, &b)?);
+                let rel = if original
+                    && let Some(on) = f.strip_suffix(".disabled")
+                    && native_file(on)
+                {
+                    m.parked.insert(on.into());
+                    on
+                } else {
+                    f
+                };
+                if m.files.insert(rel.into(), store(&db, &b)?).is_some() {
+                    return Err("Duplicate plugin".into());
+                }
             }
             if m.files.is_empty() {
                 return Err("Select at least one file.".into());
+            }
+            m.native = original && m.files.keys().any(|f| native_file(f));
+            if m.native && m.parked.len() == m.files.keys().filter(|f| native_file(f)).count() {
+                m.disabled = true;
+                m.parked.clear()
             }
             lib.mods.insert(
                 format!(
@@ -585,34 +914,64 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
         "toggle" | "remove" | "sync" | "restore" => {
             let m = lib.mods.get_mut(id).ok_or("Package not found")?;
             if action == "sync" || action == "restore" {
-                if m.disabled {
+                if m.disabled && !m.native {
                     return Err(
                         "A disabled package has conflicting files. Move them aside first.".into(),
                     );
                 }
+                let mut parked = HashSet::new();
                 for (f, h) in &mut m.files {
-                    if let Some(b) = read(root, f)? {
+                    let mut path = f.clone();
+                    let mut bytes = read(root, f)?;
+                    before.remove(f);
+                    if original && native_file(f) {
+                        let off = format!("{f}.disabled");
+                        before.remove(&off);
+                        if let Some(b) = read(root, &off)? {
+                            if bytes.is_some() {
+                                return Err(format!(
+                                    "Both enabled and disabled copies exist for {f}. Resolve this conflict first."
+                                ));
+                            }
+                            path = off;
+                            bytes = Some(b);
+                            parked.insert(f.clone());
+                        }
+                    }
+                    if let Some(b) = bytes {
                         let hash = store(&db, &b)?;
-                        before.insert(f.clone(), hash.clone());
+                        before.insert(path, hash.clone());
                         if action == "sync" {
+                            if *h != hash && config(f) {
+                                m.previous_settings.insert(f.clone(), h.clone());
+                            }
                             *h = hash
                         }
-                    } else if action == "restore" {
-                        before.remove(f);
-                    } else {
+                    } else if action == "sync" {
                         return Err("Cannot adopt missing files.".into());
                     }
+                }
+                if action == "sync" && original {
+                    m.native = m.files.keys().any(|f| native_file(f));
+                    m.disabled = m.native
+                        && m.files
+                            .keys()
+                            .filter(|f| native_file(f))
+                            .all(|f| parked.contains(f));
+                    m.parked = if m.disabled { HashSet::new() } else { parked };
                 }
             } else {
                 if issues.contains_key(id) {
                     return Err("Review changed or missing files before proceeding.".into());
                 }
                 if action == "toggle" {
+                    m.native = original && m.files.keys().any(|f| native_file(f));
+                    m.parked.clear();
                     m.disabled = !m.disabled
                 } else {
                     let m = lib.mods.remove(id).unwrap();
                     let mut after = deployed(&lib.mods);
-                    if !m.disabled {
+                    if !m.disabled || m.native {
                         for (f, h) in &m.files {
                             if config(f) {
                                 after.insert(f.clone(), h.clone());
@@ -655,7 +1014,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
         )?;
     }
     Ok(
-        json!({"activity":lib.activity,"profiles":lib.profiles,"profile":lib.profile,"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}),
+        json!({"original":original,"interrupted":interrupted,"activity":lib.activity,"profiles":lib.profiles,"profile":lib.profile,"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}),
     )
 }
 #[tauri::command]
@@ -696,7 +1055,7 @@ mod tests {
                 },
             )
         }
-        assert_eq!(m.history.len(), 2);
+        assert_eq!(m.history.len(), 4);
         assert_eq!(m.files["a.ini"], "mine");
         assert_eq!(m.history[0].source, "3");
     }
@@ -752,6 +1111,211 @@ mod tests {
         }
     }
     #[test]
+    fn native_toggle_and_launcher_sync() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let on = r.path().join("mods/a.dll");
+        let off = r.path().join("mods/a.dll.disabled");
+        op("toggle", id, Value::Null).unwrap();
+        assert!(off.exists());
+        assert_eq!(fs::read(r.path().join("mods/a.ini")).unwrap(), b"keep");
+        fs::rename(&off, &on).unwrap();
+        assert!(op("list", "", Value::Null).unwrap()["issues"][id].is_array());
+        op("sync", id, Value::Null).unwrap();
+        assert_eq!(
+            op("list", "", Value::Null).unwrap()["mods"][id]["disabled"],
+            false
+        );
+        fs::rename(&on, &off).unwrap();
+        op("restore", id, Value::Null).unwrap();
+        assert!(on.exists());
+        assert!(!off.exists());
+    }
+    #[test]
+    fn recover_incomplete_without_touching_edits() {
+        let (r, l) = setup();
+        let root = r.path().canonicalize().unwrap();
+        let db = open_db(l.path()).unwrap();
+        let rec = Receipt {
+            source: "Test".into(),
+            files: vec![
+                "a.dll".into(),
+                "changed.dll".into(),
+                "a.ini".into(),
+                "missing.dll".into(),
+            ],
+            hashes: vec![
+                digest(b"old"),
+                digest(b"expected"),
+                digest(b"keep"),
+                digest(b"x"),
+            ],
+            bytes: 6,
+        };
+        fs::write(root.join("mods/changed.dll"), b"edited").unwrap();
+        db.execute(
+            "INSERT INTO installs(runner,receipt) VALUES(?1,?2)",
+            params![root.to_string_lossy(), serde_json::to_string(&rec).unwrap()],
+        )
+        .unwrap();
+        let id = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO preserved VALUES(?1,?2)",
+            params![id, "[\"a.ini\"]"],
+        )
+        .unwrap();
+        let row = run(&root, l.path(), "list", "", Value::Null).unwrap();
+        let token = row["interrupted"][0]["token"].clone();
+        assert!(
+            run(
+                &root,
+                l.path(),
+                "recoverInstall",
+                &id.to_string(),
+                json!("stale")
+            )
+            .is_err()
+        );
+        run(&root, l.path(), "recoverInstall", &id.to_string(), token).unwrap();
+        assert!(!root.join("mods/a.dll").exists());
+        assert!(root.join("mods/a.ini").exists());
+        assert_eq!(fs::read(root.join("mods/changed.dll")).unwrap(), b"edited");
+    }
+    #[test]
+    fn keep_settings_and_recheck_preview() {
+        let (r, l) = setup();
+        fs::remove_file(r.path().join("mods/a.dll")).unwrap();
+        let state = Pending::default();
+        let plan = || {
+            prepare(
+                &state,
+                r.path().into(),
+                l.path().into(),
+                "Test".into(),
+                vec![
+                    ("a.dll".into(), vec![1]),
+                    ("a.ini".into(), b"default".to_vec()),
+                ],
+            )
+            .unwrap()
+        };
+        assert_eq!(plan().kept[0].current, "keep");
+        fs::write(r.path().join("mods/a.ini"), b"edit").unwrap();
+        assert!(apply(state.0.lock().unwrap().take().unwrap()).is_err());
+        plan();
+        apply(state.0.lock().unwrap().take().unwrap()).unwrap();
+        assert_eq!(fs::read(r.path().join("mods/a.ini")).unwrap(), b"edit");
+    }
+    #[test]
+    fn exported_settings_survive_cleanup() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let data = op("export", "", Value::Null).unwrap();
+        fs::write(r.path().join("mods/a.ini"), b"new").unwrap();
+        op("sync", id, Value::Null).unwrap();
+        let db = open_db(l.path()).unwrap();
+        let orphan = store(&db, b"orphan").unwrap();
+        let estimate = op("estimate", "", Value::Null).unwrap();
+        assert_eq!(estimate["bytes"], 6);
+        assert!(blob(&db, &orphan).is_ok());
+        assert!(op("clean", "", json!("wrong")).is_err());
+        op("clean", "", estimate["token"].clone()).unwrap();
+        assert!(blob(&db, &orphan).is_err());
+        op("import", "Prior", data).unwrap();
+        op("switch", "Prior", Value::Null).unwrap();
+        assert_eq!(fs::read(r.path().join("mods/a.ini")).unwrap(), b"keep");
+    }
+    #[test]
+    fn independent_build_settings() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let config = r.path().join("mods/a.ini");
+        fs::write(d.path().join("a.dll"), b"fork").unwrap();
+        fs::write(d.path().join("a.ini"), b"personal").unwrap();
+        op("linkDev", id, json!(d.path())).unwrap();
+        op("switchBuild", id, json!("fork")).unwrap();
+        assert_eq!(fs::read(&config).unwrap(), b"personal");
+        fs::write(&config, b"custom").unwrap();
+        op("sync", id, Value::Null).unwrap();
+        op("switchBuild", id, json!("official")).unwrap();
+        assert_eq!(fs::read(&config).unwrap(), b"keep");
+        op("switchBuild", id, json!("fork")).unwrap();
+        assert_eq!(fs::read(&config).unwrap(), b"custom");
+    }
+    #[test]
+    fn config_editor_preserves_line_endings_and_rejects_stale_writes() {
+        let (r, l) = setup();
+        let file = r.path().join("mods/a.ini");
+        fs::write(&file, b"price=1\r\n").unwrap();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let hash = op("readConfig", id, json!({"path":"a.ini"})).unwrap()["hash"].clone();
+        let edit = json!({"path":"a.ini","hash":hash,"text":"price=2\n"});
+        op("saveConfig", id, edit.clone()).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"price=2\r\n");
+        assert!(op("saveConfig", id, edit).is_err());
+        op(
+            "undoConfig",
+            id,
+            json!({"path":"a.ini","hash":digest(b"price=2\r\n")}),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"price=1\r\n");
+    }
+    #[test]
+    fn retention_respects_pins_and_review() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let db = open_db(l.path()).unwrap();
+        let raw: String = db
+            .query_row("SELECT state FROM managed", [], |row| row.get(0))
+            .unwrap();
+        let mut lib: Library = serde_json::from_str(&raw).unwrap();
+        let m = lib.mods.get_mut(id).unwrap();
+        for i in 1..=4 {
+            m.history.push(Version {
+                source: i.to_string(),
+                files: BTreeMap::from([("a.dll".into(), store(&db, &[i]).unwrap())]),
+            });
+        }
+        db.execute(
+            "UPDATE managed SET state=?1",
+            [serde_json::to_string(&lib).unwrap()],
+        )
+        .unwrap();
+        op("pin", id, Value::Null).unwrap();
+        assert_eq!(op("estimate", "", Value::Null).unwrap()["count"], 0);
+        op("pin", id, Value::Null).unwrap();
+        let plan = op("estimate", "", Value::Null).unwrap();
+        assert_eq!(plan["count"], 2);
+        assert_eq!(plan["bytes"], 2);
+        assert_eq!(
+            op("list", "", Value::Null).unwrap()["mods"][id]["history"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
+        op("clean", "", plan["token"].clone()).unwrap();
+        assert_eq!(
+            op("list", "", Value::Null).unwrap()["mods"][id]["history"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+    #[test]
     fn lifecycle() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -771,6 +1335,18 @@ mod tests {
 }
 
 pub fn reserve_check(db: &Connection, root: &Path, files: &[String]) -> Result<()> {
+    if db.table_exists(None, "recovery").map_err(err)?
+        && db
+            .query_row(
+                "SELECT COUNT(*) FROM recovery WHERE root=?1",
+                [root.to_string_lossy()],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(err)?
+            > 0
+    {
+        return Err("Recover the interrupted deployment first.".into());
+    }
     if !db.table_exists(None, "managed").map_err(err)? {
         return Ok(());
     }
@@ -792,7 +1368,7 @@ pub fn reserve_check(db: &Connection, root: &Path, files: &[String]) -> Result<(
             .any(|f| paths.contains(&f.to_lowercase()))
         {
             return Err(
-                "Managed package already owns these paths. Use Packages to enable or update it."
+                "Managed package already owns these paths. Use Library to enable or update it."
                     .into(),
             );
         }

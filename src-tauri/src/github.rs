@@ -150,7 +150,7 @@ fn verify(asset: &Asset, data: &[u8]) -> Result<()> {
     }
     Ok(())
 }
-fn download(asset: &Asset) -> Result<Payload> {
+fn download_bytes(asset: &Asset) -> Result<Vec<u8>> {
     if asset.size > MAX {
         return Err("ZIP exceeds 256 MiB.".into());
     }
@@ -160,7 +160,10 @@ fn download(asset: &Asset) -> Result<Payload> {
     }
     let bytes = get(&client()?, url.as_str(), MAX)?;
     verify(asset, &bytes)?;
-    zip_files(Cursor::new(bytes))
+    Ok(bytes)
+}
+fn download(asset: &Asset) -> Result<Payload> {
+    zip_files(Cursor::new(download_bytes(asset)?))
 }
 #[tauri::command]
 pub async fn github_release(link: String) -> Result<Release> {
@@ -284,5 +287,141 @@ mod tests {
         assert!(files.iter().any(|(p, _)| p == "casino.dll"));
         assert!(files.iter().any(|(p, _)| p == "phonemod-v7.dll"));
         println!("{} destination files", files.len());
+    }
+}
+fn dependency_zip(kind: &str) -> Result<(String, Asset)> {
+    let (repo, prefix, suffix) = match kind {
+        "vise" => ("letilav0/VISE", "VISE-Runner-Bundle-", "-windows-x64.zip"),
+        "modmee" => (
+            "Modmee/modmee-character-editor",
+            "ModmeeCharacterEditor-",
+            "-Universal.zip",
+        ),
+        _ => return Err("Unknown dependency.".into()),
+    };
+    let r = lookup(&client()?, &format!("https://github.com/{repo}"))?;
+    let mut assets = r.assets.into_iter().filter(|a| {
+        a.name.starts_with(prefix)
+            && a.name.ends_with(suffix)
+            && a.name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c))
+    });
+    let asset = assets
+        .next()
+        .ok_or("No recognized Windows package. Review the official release.")?;
+    if assets.next().is_some() {
+        return Err("Multiple bundles. Choose from official releases.".into());
+    }
+    Ok((format!("{repo} · {}", r.tag_name), asset))
+}
+#[tauri::command]
+pub async fn dependency(
+    app: tauri::AppHandle,
+    runner: PathBuf,
+    kind: String,
+    compare: bool,
+) -> Result<String> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    let vise = kind == "vise";
+    let (source, asset) = tauri::async_runtime::spawn_blocking(move || dependency_zip(&kind))
+        .await
+        .map_err(err)??;
+    let question = format!(
+        "{}\n{} · {:.1} MiB\n{}",
+        source,
+        asset.name,
+        asset.size as f64 / 1048576.,
+        if compare {
+            "Download in memory to compare installed files with this release?"
+        } else {
+            "Download this ZIP? Setup is separate."
+        }
+    );
+    if !app
+        .dialog()
+        .message(question)
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Ok("Canceled.".into());
+    }
+    let name = asset.name.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || download_bytes(&asset))
+        .await
+        .map_err(err)??;
+    if compare {
+        let files = zip_files(Cursor::new(bytes))?;
+        let mut results = vec![source];
+        for path in crate::install::extras::required(vise) {
+            let checks = if vise {
+                format!("/{path}")
+            } else {
+                format!("payload/editor/{path}")
+            };
+            let expected = files.iter().find(|(f, _)| {
+                if vise {
+                    f.ends_with(&checks) || f == path
+                } else {
+                    f == &checks
+                }
+            });
+            let state = match expected {
+                None => "Unknown bundle layout",
+                Some((_, b)) => match std::fs::read(runner.join(path)) {
+                    Ok(actual) if &actual == b => "Matches",
+                    Ok(_) => "Different",
+                    Err(_) => "Missing or unreadable",
+                },
+            };
+            results.push(format!("{path} · {state}"))
+        }
+        results.push("File comparison only. Confirm loading in game.".into());
+        return Ok(results.join("\n"));
+    }
+    let Some(file) = app
+        .dialog()
+        .file()
+        .set_file_name(&name)
+        .add_filter("ZIP", &["zip"])
+        .blocking_save_file()
+    else {
+        return Ok("Canceled.".into());
+    };
+    let path = file.into_path().map_err(err)?;
+    if path.extension().unwrap_or_default() != "zip" || path.starts_with(&runner) {
+        return Err("Save a new ZIP outside the runner.".into());
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)
+        .map_err(err)?;
+    f.write_all(&bytes).map_err(err)?;
+    f.sync_all().map_err(err)?;
+    Ok(format!(
+        "Saved {}. Extract separately, follow the author’s setup instructions and verify files here.",
+        path.display()
+    ))
+}
+#[cfg(test)]
+#[test]
+#[ignore = "Downloads release assets to memory only"]
+fn verify_dependency_layouts() {
+    for kind in ["vise", "modmee"] {
+        let (source, asset) = dependency_zip(kind).unwrap();
+        let files = download(&asset).unwrap();
+        for path in crate::install::extras::required(kind == "vise") {
+            let suffix = if kind == "vise" {
+                format!("/{path}")
+            } else {
+                format!("payload/editor/{path}")
+            };
+            assert!(
+                files.iter().any(|(f, _)| f.ends_with(&suffix) || f == path),
+                "{source} missing {path}"
+            );
+        }
     }
 }

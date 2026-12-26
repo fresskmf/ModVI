@@ -4,7 +4,7 @@ import { Archive, FolderOpen, History, X, ShieldAlert, CheckCircle2 } from "luci
 import "./AddMod.css";
 
 type Receipt = {source:string; files:string[]; bytes:number};
-type Preview = {token:number; receipt:Receipt; runner:string};
+type Preview = {kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
 type Props = {drop:string;runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
 type Asset={id:number;name:string;size:number;digest:string|null};
@@ -30,6 +30,8 @@ export default function AddMod({drop,runner,library,close,refresh}:Props){
  const [prefix,setPrefix]=useState("");
  const [rules,setRules]=useState<string[]>(()=>JSON.parse(localStorage.getItem("modvi.rules")||"[]"));
  const [guide,setGuide]=useState("");
+ useEffect(()=>{let live=true;invoke<string>("guide",{runner,kind:"check"}).then(v=>{if(live)setGuide(v)}).catch(e=>{if(live)setGuide(String(e))});return()=>{live=false}},[runner])
+ function dependency(kind:string,compare:boolean){void run("Checking release…",async()=>setGuide(await invoke<string>("dependency",{runner,kind,compare})))}
  function setup(kind:string){void run("Checking setup…",async()=>setGuide(await invoke<string>("guide",{runner,kind})))}
  function dismiss(){if(!busy){void invoke("discard");close()}}
  async function run(label:string,task:()=>Promise<void>){
@@ -72,7 +74,7 @@ export default function AddMod({drop,runner,library,close,refresh}:Props){
  records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}
  {records.map(r=><details key={r.id}><summary>{r.receipt.source} · {r.complete?"Files verified at install":"Interrupted — check files"}</summary><Files receipt={r.receipt}/></details>)}
  <button className="wide" onClick={back}>Back</button></>:
- preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code><Files receipt={preview.receipt}/>
+ preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code><Files receipt={preview.receipt}/>{preview.kept.map(k=><details key={k.path} open><summary>Keep existing · {k.path}</summary><small>Current and bundled text · first 16 KiB each. Cancel to edit before installing.</small><div className="compare">{[k.current,k.defaults].map((t,i)=><div key={i}><b>{i?"New defaults":"Your settings"}</b><pre>{t.split("\n").map((line,j)=><span key={j} style={{display:"block",background:line!==[k.defaults,k.current][i].split("\n")[j]?"#514426":""}}>{line||" "}</span>)}</pre></div>)}</div></details>)}
  <p><ShieldAlert/> Native mods run code when loaded. Compatibility and dependencies are unverified. No existing files will be replaced.</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed the runner and the game.</label>
  <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved} onClick={install}>Install files</button></div></>:
@@ -96,8 +98,8 @@ export default function AddMod({drop,runner,library,close,refresh}:Props){
  <button onClick={()=>inspect(true)}><FolderOpen/>Choose extracted folder</button>
  <details><summary>Modmee and VISE setup</summary><p>Modmee requires VISE. Check your destination, back up saves and extract the Universal ZIP. Setup may be unsigned.</p>
  <button onClick={()=>setup("check")}>Check installed files</button>
- <button onClick={()=>setup("vise")}>Get VISE ↗</button><button onClick={()=>setup("modmee")}>Get Modmee ↗</button>
- <button onClick={()=>setup("install")}>Choose extracted Modmee installer</button><p>{guide}</p></details>
+ {["vise","modmee"].map(kind=><div className="line" key={kind}><button onClick={()=>dependency(kind,false)}>Download {kind==="vise"?"VISE":"Modmee"}…</button><button onClick={()=>dependency(kind,true)}>Verify latest…</button><button onClick={()=>setup(kind)}>Releases ↗</button></div>)}
+ <button onClick={()=>setup("install")}>Choose extracted Modmee installer</button><p style={{whiteSpace:"pre-wrap"}}>{guide}</p></details>
  <small>7Z and RAR require 7-Zip. Choose a package with a mods folder or loose DLL or ASI files. Up to 256 MiB. Official installers require separate setup.</small>
  <button onClick={()=>void run("Reading history…",async()=>setRecords(await invoke<RecordRow[]>("history",{library,runner})))}><History/>Install history</button></>}
  </fieldset></dialog>
