@@ -1,6 +1,6 @@
 [package]
 name = "modvi"
-version = "0.2.0"
+version = "0.2.1"
 description = "ModVI desktop mod manager"
 authors = ["Chris"]
 edition = "2024"
@@ -26,6 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "native-tls"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -136,7 +136,7 @@ fn local(src: &Path) -> Result<Payload> {
     }
     Ok(files)
 }
-fn layout(files: Payload) -> Result<Payload> {
+pub(crate) fn layout(files: Payload) -> Result<Payload> {
     let mut roots = HashSet::new();
     for (p, _) in &files {
         let parts: Vec<_> = p.split('/').collect();
@@ -315,7 +315,7 @@ fn apply(pack: Package) -> Result<()> {
                 .create_new(true)
                 .open(&dst)
                 .map_err(err)?;
-            created.push(dst.clone());
+            created.push((dst.clone(), f.clone(), digest(&bytes)));
             handle.write_all(&bytes).map_err(err)?;
             handle.sync_all().map_err(err)?;
             drop(handle);
@@ -329,8 +329,11 @@ fn apply(pack: Package) -> Result<()> {
     })();
     if let Err(e) = outcome {
         let mut failed = false;
-        for p in created.iter().rev() {
-            if fs::remove_file(p).is_err() {
+        for (p, rel, hash) in created.iter().rev() {
+            if target(&runner, rel).as_ref() != Ok(p)
+                || !fs::read(p).is_ok_and(|b| digest(&b) == *hash)
+                || fs::remove_file(p).is_err()
+            {
                 failed = true
             }
         }

@@ -28,6 +28,12 @@ Choose a library and VODKA folder, then select **Add mod**. Pick a ZIP or extrac
 
 ModVI keeps a receipt in SQLite. It refuses existing files, including edited settings. A failed copy triggers removal of newly created files. After an interruption, review Install history and compare files manually before retrying. Empty directories may remain. This preview does not handle updates, dependency validation, automatic activation or custom installers. ZIP and extracted inputs are limited to 256 MiB and 4096 entries.
 
+## GitHub imports
+
+Select **Add mod → Import from GitHub**. Paste a public repository URL such as https://github.com/boink821-ux/VCnetwork or a release page ending in /releases/tag/v1.4.1. Repository links use the latest stable release. Choose a published ZIP asset to download it into memory for inspection. Auto-generated source archives are excluded. GitHub rate limits apply.
+
+The importer checks the asset length and any published SHA-256 digest. A matching checksum does not prove a mod is trustworthy. The native installer still requires your confirmation. A Modmee setup ZIP needs separate setup.
+
 ## Verification
 
 - `npm run build` checks TypeScript and bundles the web interface.

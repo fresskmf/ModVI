@@ -7,6 +7,8 @@ type Receipt = {source:string; files:string[]; bytes:number};
 type Preview = {token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
 type Props = {runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
+type Asset={id:number;name:string;size:number;digest:string|null};
+type Release={tag_name:string;prerelease:boolean;assets:Asset[]};
 
 function Files({receipt}:{receipt:Receipt}) {
  return <><p>{receipt.files.length} files · {receipt.bytes.toLocaleString()} bytes</p>
@@ -21,6 +23,9 @@ export default function AddMod({runner,library,close,refresh}:Props){
  const [error,setError]=useState("");
  const [approved,approve]=useState(false);
  const [done,setDone]=useState<Receipt>();
+ const [link,setLink]=useState("");
+ const [release,setRelease]=useState<Release>();
+ const [github,showGithub]=useState(false);
  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close()},[]);
  function dismiss(){if(!busy){void invoke("discard");close()}}
  async function run(label:string,task:()=>Promise<void>){
@@ -40,7 +45,18 @@ export default function AddMod({runner,library,close,refresh}:Props){
     finally{setPreview(undefined);approve(false)}
    })
  }
- function back(){setPreview(undefined);setRecords(undefined);approve(false);setError("");void invoke("discard")}
+ function back(){if(!preview)showGithub(false);setPreview(undefined);setRecords(undefined);approve(false);setError("");void invoke("discard")}
+ function lookup(){
+   void run("Looking up public releases…",async()=>{
+     setRelease(undefined);
+     setRelease(await invoke<Release>("github_release",{link:link.trim()}));
+   });
+ }
+ function download(asset:Asset){
+   void run("Downloading and inspecting ZIP…",async()=>{
+     setPreview(await invoke<Preview>("github_preview",{link:link.trim(),tag:release?.tag_name,assetId:asset.id,runner,library}));
+   });
+ }
  return <dialog ref={dialog} className="addmod" aria-labelledby="mod-title" onCancel={e=>{e.preventDefault();dismiss()}}>
  <div className="line"><h2 id="mod-title">{done?"Files verified":records?"Install history":preview?"Review installation":"Add mod"}</h2>
  <button aria-label="Close" disabled={!!busy} onClick={dismiss}><X/></button></div>
@@ -56,7 +72,17 @@ export default function AddMod({runner,library,close,refresh}:Props){
  <p><ShieldAlert/> Native mods run code when loaded. Compatibility and dependencies are unverified. No existing files will be replaced.</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed VODKA and the game.</label>
  <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved} onClick={install}>Install files</button></div></>:
+ github?<><h3>Import from GitHub</h3>
+ <p>Paste a public repository URL for its latest stable release or select a release by pasting its tag page.</p>
+ <input type="url" aria-label="GitHub repository or release URL" placeholder="https://github.com/owner/repository" value={link} onChange={e=>{setLink(e.target.value);setRelease(undefined);setError("")}} onKeyDown={e=>{if(e.key==="Enter"&&link.trim())lookup()}}/>
+ <button className="primary" disabled={!link.trim()} onClick={lookup}>Find release</button>
+ {release&&<><h3>{release.tag_name}{release.prerelease?" · Prerelease":""}</h3>
+ <small>Choose the native mod ZIP. Downloading only prepares a preview.</small>
+ {release.assets.map(a=><button key={a.id} disabled={a.size>256*1024*1024} className="asset" onClick={()=>download(a)}>
+ {a.name}<small>{(a.size/1048576).toFixed(1)} MiB · {a.size>256*1024*1024?"Over 256 MiB limit":a.digest?"SHA-256 will be checked":"No published checksum"}</small></button>)}</>}
+ <button onClick={back}>Back</button></>:
  <><p>Import a native VODKA mod. Review all destinations before anything is copied.</p>
+ <button onClick={()=>{showGithub(true);setError("")}}>Import from GitHub</button>
  <button onClick={()=>inspect(false)}><Archive/>Choose ZIP archive</button>
  <button onClick={()=>inspect(true)}><FolderOpen/>Choose extracted folder</button>
  <small>Choose a package with a mods folder or loose DLL or ASI files. Up to 256 MiB. Official installers require separate setup.</small>

@@ -1,3 +1,4 @@
+mod github;
 mod install;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
@@ -181,7 +182,9 @@ pub fn run() {
             install::inspect_local,
             install::discard,
             install::install_native,
-            install::history
+            install::history,
+            github::github_preview,
+            github::github_release
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModVI");

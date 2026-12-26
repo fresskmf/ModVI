@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 — GitHub release imports
+
+- Browse ZIP assets from a public repository or specific tag and check size and published SHA-256 before preview.
+- Record repository, tag and asset in install history. Leave externally changed files in place during rollback.
+
 ## 0.2.0 — Local installation
 
 - Preview and install new native mods from a ZIP or extracted folder.
