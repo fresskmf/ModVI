@@ -1,6 +1,6 @@
 # ModVI
 
-Windows desktop preview for the original VODKA runner. This milestone is a read-only file inventory. It does not install, enable, load, update or remove mods.
+Windows desktop preview for the original VODKA runner. Scan installed files and add new native packages after reviewing every destination.
 
 ## Run from source
 
@@ -11,7 +11,7 @@ npm.cmd ci
 npm.cmd run tauri dev
 ```
 
-You can explore the sample library without installing VODKA. The repository excludes compiled executables, game files and local inventories. See the [changelog](CHANGELOG.md) for the 0.1.0 preview scope.
+You can explore the sample library without installing VODKA. The repository excludes compiled executables, game files and local inventories. See the [changelog](CHANGELOG.md) for the preview history.
 
 ## Try the library
 
@@ -21,6 +21,12 @@ You can explore the sample library without installing VODKA. The repository excl
 4. Click Rescan after external changes. Disconnecting clears the saved folder selection and leaves the files intact.
 
 The scan lists DLL, ASI, Lua, Luau and .disabled files under mods and plugins, up to eight levels. It does not prove package identity, version, activation or compatibility. Local WebView preferences remember paths, favorites, sidebar state and view. The optional SQLite database holds the latest file inventory per runner folder. No live update or game integration runs in the background.
+
+## Add a native mod
+
+Choose a library and VODKA folder, then select **Add mod**. Pick a ZIP or extracted folder containing a single mods directory, or a folder with loose DLL or ASI files. Review every file. Only use trusted packages. Close VODKA and the game and back up your saves first. Check the switches in VODKA after installation.
+
+ModVI keeps a receipt in SQLite. It refuses existing files, including edited settings. A failed copy triggers removal of newly created files. After an interruption, review Install history and compare files manually before retrying. Empty directories may remain. This preview does not handle updates, dependency validation, automatic activation or custom installers. ZIP and extracted inputs are limited to 256 MiB and 4096 entries.
 
 ## Verification
 

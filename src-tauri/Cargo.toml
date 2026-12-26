@@ -1,6 +1,6 @@
 [package]
 name = "modvi"
-version = "0.1.0"
+version = "0.2.0"
 description = "ModVI desktop mod manager"
 authors = ["Chris"]
 edition = "2024"
@@ -24,6 +24,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 walkdir = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -33,3 +35,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[dev-dependencies]
+tempfile = "3"

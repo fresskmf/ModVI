@@ -1,3 +1,4 @@
+mod install;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -159,6 +160,7 @@ async fn inventory(runner: PathBuf, library: Option<PathBuf>) -> Result<Vec<Entr
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(install::Pending::default())
         .setup(|app| {
             use tauri::Manager;
             let mut window =
@@ -173,7 +175,14 @@ pub fn run() {
             window.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![choose_folder, inventory])
+        .invoke_handler(tauri::generate_handler![
+            choose_folder,
+            inventory,
+            install::inspect_local,
+            install::discard,
+            install::install_native,
+            install::history
+        ])
         .run(tauri::generate_context!())
         .expect("error while running ModVI");
 }

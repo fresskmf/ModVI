@@ -1,3 +1,5 @@
+import AddMod from "./AddMod";
+import metadata from "../package.json";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
@@ -20,7 +22,7 @@ export default function App(){
  const [view,setView]=useState(pref("view")||"List"), [compact,setCompact]=useState(pref("compact")==="true");
  const [page,setPage]=useState("Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
- const demo=!runner;
+ const [adding,setAdding]=useState(false); const demo=!runner;
  const key=(e:Entry)=>JSON.stringify([runner,e.path]);
  const marked=(e:Entry)=>stars.includes(key(e));
  const all=demo?samples:entries;
@@ -60,9 +62,11 @@ export default function App(){
    <nav><div className="logo"><img src="/mark.svg" alt="ModVI"/><strong>Mod<span>VI</span></strong></div>
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
    {nav("Library",<Library/>)}{nav("Favorites",<Star/>)}
-   <div className="push"/>{nav("Settings",<Settings/>)}<small>0.1.0</small></nav>
-   <main><header><Gamepad2/> VODKA <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":"Read-only scan"}</small>
-   <button className="primary" disabled={busy} onClick={()=>navigate("Settings")}><FolderOpen/> {runner?"Folders":"Set up"}</button></header>
+   <div className="push"/>{nav("Settings",<Settings/>)}<small>{metadata.version}</small></nav>
+   <main><header><Gamepad2/> VODKA <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":"Local inventory"}</small>
+   <button disabled={busy} onClick={()=>navigate("Settings")}><FolderOpen/> Folders</button>
+   <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and VODKA folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
+   {adding&&<AddMod runner={runner} library={library} close={()=>setAdding(false)} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
    {page==="Settings"?<section className="setup"><h1>Set up ModVI</h1><p>Choose your folders independently. You can inspect VODKA without creating a library.</p>
    {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"VODKA installation"}</h2>

@@ -1,0 +1,14 @@
+.addmod{color:#eef5ff;background:#181d27;border:1px solid #384456;border-radius:16px;padding:24px;width:min(510px,90vw);max-height:86vh;box-shadow:0 20px 90px #0008;overflow-wrap:anywhere}
+.addmod::backdrop{background:#070b13b8;backdrop-filter:blur(5px)}
+.addmod fieldset{border:0;padding:0;margin:0;display:grid;gap:14px;min-width:0}
+.addmod fieldset>button{justify-content:start;padding:14px}
+.addmod button svg,.addmod p svg,.addmod h3 svg{color:var(--a);vertical-align:middle}
+.addmod button:hover:not(:disabled){border-color:var(--a)}
+.addmod p,.addmod h3{margin:6px 0}
+.addmod label{height:auto;padding:12px;cursor:pointer;line-height:1.5;color:inherit}
+.addmod input{width:18px;height:18px;flex:none;accent-color:var(--a)}
+.addmod summary{cursor:pointer}
+.destinations{background:#10151d;padding:12px;max-height:210px;overflow:auto;border-radius:8px}
+.destinations code{padding:3px}
+.addmod [role=alert]{color:#ffdbb3}
+.addmod :disabled{cursor:default}

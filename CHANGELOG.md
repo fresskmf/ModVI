@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 — Local installation
+
+- Preview and install new native mods from a ZIP or extracted folder.
+- Require approval, reject conflicts, verify writes and record install history.
+
 ## 0.1.0 — Windows preview
 
 - Browse sample entries or scan an original VODKA installation without changing its files.

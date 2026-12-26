@@ -1,0 +1,485 @@
+use super::{database, err, library_file};
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri_plugin_dialog::DialogExt;
+use walkdir::WalkDir;
+
+type Result<T> = std::result::Result<T, String>;
+const LIMIT: u64 = 256 * 1024 * 1024;
+const MAX: usize = 4096;
+pub type Payload = Vec<(String, Vec<u8>)>;
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Receipt {
+    pub source: String,
+    pub files: Vec<String>,
+    pub hashes: Vec<String>,
+    pub bytes: u64,
+}
+#[derive(Serialize)]
+pub struct Preview {
+    token: u64,
+    receipt: Receipt,
+    runner: PathBuf,
+}
+struct Package {
+    preview: Preview,
+    library: PathBuf,
+    data: Payload,
+}
+#[derive(Default)]
+pub struct Pending(Mutex<Option<Package>>);
+static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn linked(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return true;
+        }
+    }
+    meta.is_symlink()
+}
+fn valid(path: &str) -> Result<()> {
+    if path.len() > 220 || path.split('/').count() > 7 {
+        return Err("Path too long or deeply nested.".into());
+    }
+    for part in path.split('/') {
+        let stem = part.split('.').next().unwrap().trim().to_ascii_uppercase();
+        if part.is_empty()
+            || part.ends_with(['.', ' '])
+            || part.contains(['\\', ':', '*', '?', '<', '>', '|', '"', '~'])
+            || part.chars().any(char::is_control)
+            || matches!(
+                stem.as_str(),
+                "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+            )
+            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.chars().count() == 4
+                && stem.chars().last().unwrap().is_numeric())
+        {
+            return Err(format!("Unsafe or unsupported path: {path}"));
+        }
+    }
+    Ok(())
+}
+fn take_file(input: impl Read, left: &mut u64) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    input.take(*left + 1).read_to_end(&mut buf).map_err(err)?;
+    *left = left
+        .checked_sub(buf.len() as u64)
+        .ok_or("Package exceeds 256 MiB.")?;
+    Ok(buf)
+}
+pub fn zip_files(input: impl Read + std::io::Seek) -> Result<Payload> {
+    let mut archive = zip::ZipArchive::new(input).map_err(err)?;
+    if archive.len() > MAX {
+        return Err("Too many archive entries.".into());
+    }
+    let mut files = vec![];
+    let mut left = LIMIT;
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).map_err(err)?;
+        let path = f.name().replace('\\', "/");
+        valid(path.strip_suffix('/').unwrap_or(&path))?;
+        if f.is_symlink() {
+            return Err("Links are unsupported.".into());
+        }
+        if f.is_dir() {
+            continue;
+        }
+        files.push((path, take_file(&mut f, &mut left)?));
+    }
+    Ok(files)
+}
+fn local(src: &Path) -> Result<Payload> {
+    if !src.is_dir() {
+        let file = fs::File::open(src).map_err(err)?;
+        if file.metadata().map_err(err)?.len() > LIMIT {
+            return Err("ZIP exceeds 256 MiB.".into());
+        }
+        return zip_files(file);
+    }
+    let mut left = LIMIT;
+    let mut files = vec![];
+    for (i, it) in WalkDir::new(src)
+        .follow_root_links(false)
+        .into_iter()
+        .enumerate()
+    {
+        if i > MAX {
+            return Err("Too many files.".into());
+        }
+        let it = it.map_err(err)?;
+        let p = it.path();
+        if linked(&fs::symlink_metadata(p).map_err(err)?) {
+            return Err("Links are unsupported.".into());
+        }
+        if it.file_type().is_file() {
+            let name = p
+                .strip_prefix(src)
+                .map_err(err)?
+                .to_str()
+                .ok_or("Unsupported name")?
+                .replace('\\', "/");
+            valid(&name)?;
+            files.push((name, take_file(fs::File::open(p).map_err(err)?, &mut left)?));
+        }
+    }
+    Ok(files)
+}
+fn layout(files: Payload) -> Result<Payload> {
+    let mut roots = HashSet::new();
+    for (p, _) in &files {
+        let parts: Vec<_> = p.split('/').collect();
+        for (i, c) in parts.iter().enumerate().take(parts.len() - 1) {
+            if c.eq_ignore_ascii_case("mods") {
+                roots.insert(parts[..=i].join("/") + "/");
+            }
+        }
+    }
+    if roots.len() > 1 {
+        return Err("Multiple mods folders. Choose a single package.".into());
+    }
+    let prefix = roots.into_iter().next().unwrap_or_default();
+    let mut out = vec![];
+    let mut seen = HashSet::new();
+    let mut native = false;
+    for (p, data) in files {
+        let Some(rel) = p.strip_prefix(&prefix) else {
+            continue;
+        };
+        valid(rel)?;
+        let name = rel.to_lowercase();
+        let ext = name.rsplit('.').next().unwrap_or("");
+        if matches!(
+            ext,
+            "exe" | "msi" | "cmd" | "bat" | "ps1" | "vbs" | "lnk" | "com" | "scr" | "sys" | "jar"
+        ) || name == "mod.json"
+            || name == "vodka.exe"
+        {
+            return Err(format!(
+                "{rel} requires a different installation workflow. Use only native mod packages."
+            ));
+        }
+        if !seen.insert(name.clone()) {
+            return Err(format!("Duplicate file: {rel}"));
+        }
+        if !name.contains('/') && matches!(ext, "asi" | "dll") {
+            native = true
+        }
+        out.push((rel.to_owned(), data))
+    }
+    if !native {
+        return Err("Expected a native DLL or ASI at the root or inside mods/. Installer and VISE packages need separate setup.".into());
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+fn target(runner: &Path, rel: &str) -> Result<PathBuf> {
+    valid(rel)?;
+    let mut path = runner.to_owned();
+    for part in std::iter::once("mods").chain(rel.split('/')) {
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(m) if linked(&m) => return Err(format!("Linked destination: {}", path.display())),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(err(e)),
+        }
+    }
+    Ok(path)
+}
+fn validate(runner: &Path, files: &[String]) -> Result<()> {
+    if !runner.join("vodka.exe").is_file() {
+        return Err("VODKA unavailable.".into());
+    }
+    for f in files {
+        let dst = target(runner, f)?;
+        if dst.try_exists().map_err(err)? {
+            return Err(format!(
+                "Already exists: mods/{f}. No files will be overwritten."
+            ));
+        }
+    }
+    Ok(())
+}
+fn digest(b: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(b))
+}
+fn open_db(library: &Path) -> Result<Connection> {
+    if !library_file(library).is_file() {
+        return Err("Choose a ModVI library in Settings first.".into());
+    }
+    let db = database(library)?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS installs(id INTEGER PRIMARY KEY, runner TEXT, receipt TEXT, complete INTEGER DEFAULT 0);").map_err(err)?;
+    Ok(db)
+}
+pub fn prepare(
+    state: &Pending,
+    runner: PathBuf,
+    library: PathBuf,
+    source: String,
+    files: Payload,
+) -> Result<Preview> {
+    let data = layout(files)?;
+    let runner = runner.canonicalize().map_err(err)?;
+    let library = library.canonicalize().map_err(err)?;
+    open_db(&library)?;
+    let receipt = Receipt {
+        source,
+        files: data.iter().map(|x| x.0.clone()).collect(),
+        hashes: data.iter().map(|x| digest(&x.1)).collect(),
+        bytes: data.iter().map(|x| x.1.len() as u64).sum(),
+    };
+    validate(&runner, &receipt.files)?;
+    let token = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let preview = Preview {
+        token,
+        runner: runner.clone(),
+        receipt: receipt.clone(),
+    };
+    *state.0.lock().map_err(err)? = Some(Package {
+        preview,
+        library,
+        data,
+    });
+    Ok(Preview {
+        token,
+        runner,
+        receipt,
+    })
+}
+
+#[tauri::command]
+pub async fn inspect_local(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Pending>,
+    runner: PathBuf,
+    library: PathBuf,
+    folder: bool,
+) -> Result<Option<Preview>> {
+    let picker = app.dialog().file();
+    let choice = if folder {
+        picker.blocking_pick_folder()
+    } else {
+        picker.add_filter("ZIP", &["zip"]).blocking_pick_file()
+    };
+    let Some(choice) = choice else {
+        return Ok(None);
+    };
+    let src = choice.into_path().map_err(err)?;
+    let source = src
+        .file_name()
+        .ok_or("Select one mod package.")?
+        .to_string_lossy()
+        .into_owned();
+    let files = local(&src)?;
+    prepare(&state, runner, library, source, files).map(Some)
+}
+#[tauri::command]
+pub fn discard(state: tauri::State<Pending>) {
+    if let Ok(mut s) = state.0.lock() {
+        *s = None
+    }
+}
+
+fn apply(pack: Package) -> Result<()> {
+    let Preview {
+        runner, receipt, ..
+    } = pack.preview;
+    let db = open_db(&pack.library)?;
+    validate(&runner, &receipt.files)?;
+    let encoded = serde_json::to_string(&receipt).map_err(err)?;
+    db.execute(
+        "INSERT INTO installs(runner,receipt) VALUES(?1,?2)",
+        params![runner.to_string_lossy(), encoded],
+    )
+    .map_err(err)?;
+    let id = db.last_insert_rowid();
+    let mut created = Vec::new();
+    let outcome = (|| -> Result<()> {
+        for (f, bytes) in pack.data {
+            let dst = target(&runner, &f)?;
+            fs::create_dir_all(dst.parent().unwrap()).map_err(err)?;
+            let mut handle = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&dst)
+                .map_err(err)?;
+            created.push(dst.clone());
+            handle.write_all(&bytes).map_err(err)?;
+            handle.sync_all().map_err(err)?;
+            drop(handle);
+            if fs::read(&dst).map_err(err)? != bytes {
+                return Err(format!("Verification failed for {f}"));
+            }
+        }
+        db.execute("UPDATE installs SET complete=1 WHERE id=?1", [id])
+            .map_err(err)?;
+        Ok(())
+    })();
+    if let Err(e) = outcome {
+        let mut failed = false;
+        for p in created.iter().rev() {
+            if fs::remove_file(p).is_err() {
+                failed = true
+            }
+        }
+        if failed {
+            return Err(format!(
+                "{e}. Incomplete install. Review the file list in History."
+            ));
+        }
+        db.execute("DELETE FROM installs WHERE id=?1", [id])
+            .map_err(err)?;
+        return Err(format!("{e}. New files rolled back."));
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn install_native(state: tauri::State<'_, Pending>, token: u64) -> Result<()> {
+    let pack = state
+        .0
+        .lock()
+        .map_err(err)?
+        .take()
+        .filter(|p| p.preview.token == token)
+        .ok_or("Preview expired. Inspect the package again.")?;
+    apply(pack)
+}
+#[derive(Serialize)]
+pub struct Record {
+    id: i64,
+    receipt: Receipt,
+    complete: bool,
+}
+#[tauri::command]
+pub async fn history(library: PathBuf, runner: PathBuf) -> Result<Vec<Record>> {
+    let db = open_db(&library)?;
+    let root = runner.canonicalize().map_err(err)?;
+    let mut stmt = db
+        .prepare("SELECT id,receipt,complete FROM installs WHERE runner=?1 ORDER BY id DESC")
+        .map_err(err)?;
+    let mut rows = stmt.query([root.to_string_lossy()]).map_err(err)?;
+    let mut records = vec![];
+    while let Some(r) = rows.next().map_err(err)? {
+        let s: String = r.get(1).map_err(err)?;
+        records.push(Record {
+            id: r.get(0).map_err(err)?,
+            receipt: serde_json::from_str(&s).map_err(err)?,
+            complete: r.get(2).map_err(err)?,
+        })
+    }
+    Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn dirs() -> (tempfile::TempDir, tempfile::TempDir) {
+        let r = tempfile::tempdir().unwrap();
+        let l = tempfile::tempdir().unwrap();
+        fs::write(r.path().join("vodka.exe"), []).unwrap();
+        database(l.path()).unwrap();
+        (r, l)
+    }
+    fn fixture() -> Payload {
+        vec![
+            ("release/mods/a.dll".into(), vec![1]),
+            ("release/mods/catalog/pic.png".into(), vec![2]),
+            ("Credits/test.txt".into(), vec![3]),
+        ]
+    }
+    #[test]
+    fn archive_and_preview() {
+        let (r, l) = dirs();
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("mod.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for (file, data) in fixture() {
+            zip.start_file(file, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&data).unwrap();
+        }
+        zip.finish().unwrap();
+        let state = Pending::default();
+        let p = prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Test".into(),
+            local(&path).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(p.receipt.files, ["a.dll", "catalog/pic.png"]);
+        assert!(!r.path().join("mods").exists());
+        apply(state.0.lock().unwrap().take().unwrap()).unwrap();
+        assert_eq!(
+            fs::read(r.path().join("mods/catalog/pic.png")).unwrap(),
+            [2]
+        );
+        assert_eq!(
+            open_db(l.path())
+                .unwrap()
+                .query_row("SELECT complete FROM installs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+    #[test]
+    fn conflicts_after_preview() {
+        let (r, l) = dirs();
+        let state = Pending::default();
+        prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Test".into(),
+            fixture(),
+        )
+        .unwrap();
+        fs::create_dir(r.path().join("mods")).unwrap();
+        let path = r.path().join("mods/a.dll");
+        fs::write(&path, [4]).unwrap();
+        assert!(apply(state.0.lock().unwrap().take().unwrap()).is_err());
+        assert_eq!(fs::read(path).unwrap(), [4])
+    }
+    #[test]
+    fn rolls_back_partial_copy() {
+        let (r, l) = dirs();
+        let state = Pending::default();
+        let files = vec![("a.dll".into(), vec![1]), ("a.dll/b.ini".into(), vec![2])];
+        prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Test".into(),
+            files,
+        )
+        .unwrap();
+        assert!(apply(state.0.lock().unwrap().take().unwrap()).is_err());
+        assert!(!r.path().join("mods/a.dll").exists());
+    }
+    #[test]
+    fn unsafe_or_ambiguous() {
+        for p in [
+            "../x.dll", "C:/x", "/abc", "con.dll", "foo:bar", "a./x", "a//b",
+        ] {
+            assert!(valid(p).is_err())
+        }
+        for p in ["mods/A.DLL", "mods/setup.exe", "mods/mods/b.dll"] {
+            let mut files = vec![("mods/a.dll".into(), vec![])];
+            files.push((p.into(), vec![]));
+            assert!(layout(files).is_err())
+        }
+    }
+}
