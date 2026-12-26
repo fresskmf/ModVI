@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 — Copy packages between runners and inspect Keystone setups
+
+Experimental shared-layout runner detection, disabled migration copies, personal compatibility ratings, manifest previews and optional Keystone diagnostics.
+
 ## 0.8.0 — Track personal builds and restore originals
 
 Link a packaged build folder, refresh the file preview, switch builds while preserving settings and monitor upstream GitHub releases. Restore the original before applying updates.

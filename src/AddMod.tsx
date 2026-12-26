@@ -67,14 +67,14 @@ export default function AddMod({drop,runner,library,close,refresh}:Props){
  {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
  <fieldset disabled={!!busy}>
  {done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
- <p>Open VODKA and check the native mods switches. In-game loading is still unverified.</p>
+ <p>Open the launcher and check the native mods switches. In-game loading is still unverified.</p>
  <button className="primary wide" onClick={dismiss}>Back to library</button></>:
- records?<>{!records.length&&<p>No recorded installs for this VODKA folder.</p>}
+ records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}
  {records.map(r=><details key={r.id}><summary>{r.receipt.source} · {r.complete?"Files verified at install":"Interrupted — check files"}</summary><Files receipt={r.receipt}/></details>)}
  <button className="wide" onClick={back}>Back</button></>:
  preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code><Files receipt={preview.receipt}/>
  <p><ShieldAlert/> Native mods run code when loaded. Compatibility and dependencies are unverified. No existing files will be replaced.</p>
- <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed VODKA and the game.</label>
+ <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed the runner and the game.</label>
  <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved} onClick={install}>Install files</button></div></>:
  github?<><h3>Import from GitHub</h3>
  <p>Paste a public repository URL for its latest stable release or select a release by pasting its tag page.</p>
@@ -85,7 +85,7 @@ export default function AddMod({drop,runner,library,close,refresh}:Props){
  {release.assets.map(a=><button key={a.id} disabled={a.size>256*1024*1024} className="asset" onClick={()=>download(a)}>
  {a.name}<small>{(a.size/1048576).toFixed(1)} MiB · {a.size>256*1024*1024?"Over 256 MiB limit":a.digest?"SHA-256 will be checked":"No published checksum"}</small></button>)}</>}
  <button onClick={back}>Back</button></>:
- <><p>Import a native VODKA mod. Review all destinations before anything is copied.</p>
+ <><p>Import a native mod. Review all destinations before anything is copied.</p>
  <button onClick={()=>{showGithub(true);setError("")}}>Import from GitHub</button>
  {drop&&<button onClick={()=>void run("Inspecting…",async()=>setPreview(await invoke<Preview>("drop_package",{runner,library,path:drop,prefix})))}>Inspect dropped package · {drop.split(/[\\/]/).pop()}</button>}
  <details><summary>Personal layout recipes</summary><p>Use only this folder inside the package. Leave blank for automatic detection.</p>

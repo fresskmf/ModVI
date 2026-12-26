@@ -177,7 +177,7 @@ pub(crate) fn layout(files: Payload) -> Result<Payload> {
         if matches!(
             ext,
             "exe" | "msi" | "cmd" | "bat" | "ps1" | "vbs" | "lnk" | "com" | "scr" | "sys" | "jar"
-        ) || name == "mod.json"
+        ) || name.rsplit('/').next() == Some("mod.json")
             || name == "vodka.exe"
         {
             return Err(format!(
@@ -213,8 +213,8 @@ fn target(runner: &Path, rel: &str) -> Result<PathBuf> {
     Ok(path)
 }
 fn validate(runner: &Path, files: &[String]) -> Result<()> {
-    if !runner.join("vodka.exe").is_file() {
-        return Err("VODKA unavailable.".into());
+    if crate::runner_name(&runner).is_none() {
+        return Err("Runner unavailable.".into());
     }
     for f in files {
         let dst = target(runner, f)?;

@@ -1,4 +1,102 @@
 mod github;
+fn runner_name(path: &Path) -> Option<&'static str> {
+    [
+        ("vodka-continued.exe", "VODKA Continued"),
+        ("larp-launcher.exe", "LARP"),
+        ("vodka.exe", "VODKA"),
+    ]
+    .into_iter()
+    .find(|(file, _)| path.join(file).is_file())
+    .map(|(_, name)| name)
+}
+#[tauri::command]
+fn runner_label(runner: PathBuf) -> Option<&'static str> {
+    runner_name(&runner)
+}
+
+fn manifests(root: &Path) -> Result<Vec<String>, String> {
+    let mut rows = Vec::new();
+    for item in WalkDir::new(root.join("mods"))
+        .follow_root_links(false)
+        .min_depth(2)
+        .max_depth(2)
+        .into_iter()
+        .take(8192)
+    {
+        let entry = item.map_err(err)?;
+        if !entry.file_type().is_file()
+            || !entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case("mod.json")
+        {
+            continue;
+        }
+        let data = std::fs::File::open(entry.path()).map_err(err)?;
+        use std::io::Read;
+        let parsed = serde_json::from_reader::<_, serde_json::Value>(data.take(1024 * 1024));
+        let info = match parsed {
+            Ok(v) if v["id"].is_string() => {
+                format!("{} · {} · {}", v["id"], v["version"], v["framework"])
+            }
+            _ => "Unreadable or missing id".into(),
+        };
+        rows.push(format!("{} — {}", entry.path().display(), info));
+    }
+    Ok(rows)
+}
+#[tauri::command]
+async fn keystone(app: tauri::AppHandle, doctor: bool) -> Result<String, String> {
+    if !doctor {
+        let Some(folder) = app
+            .dialog()
+            .file()
+            .set_title("Select game folder containing mods")
+            .blocking_pick_folder()
+        else {
+            return Ok(String::new());
+        };
+        let rows = manifests(&folder.into_path().map_err(err)?)?;
+        return Ok(if rows.is_empty() {
+            "No mods/*/mod.json found".into()
+        } else {
+            rows.join("\n")
+        });
+    }
+    let Some(file) = app
+        .dialog()
+        .file()
+        .set_title("Select trusted keystone.exe")
+        .add_filter("Keystone", &["exe"])
+        .blocking_pick_file()
+    else {
+        return Ok(String::new());
+    };
+    let exe = file.into_path().map_err(err)?;
+    if !exe
+        .file_name()
+        .unwrap_or_default()
+        .eq_ignore_ascii_case("keystone.exe")
+    {
+        return Err("Select keystone.exe".into());
+    }
+    if !app.dialog().message(format!("Run {} doctor using Keystone’s own configured game and port? Only continue if you trust this executable.",exe.display())).buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel).blocking_show(){return Ok(String::new())}
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = std::process::Command::new(&exe)
+            .arg("doctor")
+            .current_dir(exe.parent().ok_or("Missing directory")?)
+            .output()
+            .map_err(err)?;
+        Ok(format!(
+            "{}\n{}\n{}",
+            out.status,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ))
+    })
+    .await
+    .map_err(err)?
+}
 mod install;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
@@ -14,8 +112,8 @@ struct Entry {
 }
 
 fn scan(root: &Path) -> Result<Vec<Entry>, String> {
-    if !root.join("vodka.exe").is_file() {
-        return Err("Select the original VODKA folder containing vodka.exe.".into());
+    if runner_name(root).is_none() {
+        return Err("Select a supported runner folder.".into());
     }
     let mut items = vec![];
     for dir in ["mods", "plugins"] {
@@ -71,8 +169,8 @@ fn library_file(folder: &Path) -> PathBuf {
 fn database(folder: &Path) -> Result<Connection, String> {
     let resolved = folder.canonicalize().map_err(err)?;
     for ancestor in resolved.ancestors() {
-        if ancestor.join("vodka.exe").try_exists().map_err(err)? {
-            return Err("Choose a library outside the VODKA installation.".into());
+        if runner_name(ancestor).is_some() {
+            return Err("Choose a library outside the runner installation.".into());
         }
     }
     if !folder.is_dir() {
@@ -115,7 +213,7 @@ async fn choose_folder(app: tauri::AppHandle, library: bool) -> Result<Option<Pa
         .set_title(if library {
             "Choose an empty folder or ModVI library"
         } else {
-            "Select the folder containing vodka.exe"
+            "Select a supported runner folder"
         })
         .blocking_pick_folder()
     else {
@@ -124,8 +222,8 @@ async fn choose_folder(app: tauri::AppHandle, library: bool) -> Result<Option<Pa
     let path = folder.into_path().map_err(err)?;
     if library {
         database(&path)?;
-    } else if !path.join("vodka.exe").is_file() {
-        return Err("Choose the folder containing vodka.exe.".into());
+    } else if runner_name(&path).is_none() {
+        return Err("Choose a supported runner folder.".into());
     }
     Ok(Some(path))
 }
@@ -186,6 +284,8 @@ pub fn run() {
             install::extras::drop_package,
             install::extras::guide,
             install::manage::manage,
+            runner_label,
+            keystone,
             install::manage::approve,
             install::manage::build_folder,
             install::manage::profile_file,
@@ -236,4 +336,18 @@ mod tests {
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
+}
+#[test]
+fn manifest_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("mods/example");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("mod.json"),
+        br#"{"id":"test.package","version":"1"}"#,
+    )
+    .unwrap();
+    assert!(manifests(dir.path()).unwrap()[0].contains("test.package"));
+    std::fs::write(folder.join("mod.json"), "bad").unwrap();
+    assert!(manifests(dir.path()).unwrap()[0].contains("Unreadable"));
 }

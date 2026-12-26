@@ -3,7 +3,7 @@ import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
 type Version={source:string;files:Record<string,string>};
 type Release={tag_name:string;body:string|null;assets:{name:string;id:number}[]};
-type Mod={fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
+type Mod={compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
 type Props={runner:string;library:string;entries:{path:string}[];refresh:()=>Promise<void>};
 export default function Packages({runner,library,entries,refresh}:Props){
@@ -24,6 +24,17 @@ export default function Packages({runner,library,entries,refresh}:Props){
      setQueue([]);await run();notify("Downloads verified. Review staged files before applying.");
    }catch(e){await run();setError(String(e));notify("Queue stopped. Completed previews are preserved.")}
    finally{setBusy(false)}
+ }
+ const [source,setSource]=useState<{path:string;mods:Model["mods"]}>();
+ async function browse(){
+ setBusy(true);setSource(undefined);setError("");
+ try{
+ const path=await invoke<string|null>("choose_folder",{library:false});
+ if(path){
+ const data=await invoke<Model>("manage",{runner:path,library,action:"list",id:"",arg:null});
+ setSource({path,mods:data.mods});
+ }
+ }catch(e){setError(String(e))}finally{setBusy(false)}
  }
  const [profile,setProfile]=useState("");
  async function transfer(packages?:Record<string,Mod>){
@@ -68,6 +79,12 @@ export default function Packages({runner,library,entries,refresh}:Props){
  {error&&<p role="alert">{error}</p>}
  {busy&&<progress/>}
  <fieldset disabled={busy}>
+ <details><summary>Copy from another runner</summary>
+ <p>Use a shared library. Copy the saved version and settings, then check compatibility before enabling.</p>
+ <button onClick={browse}>Choose source runner</button>
+ {source&&<><code>{source.path}</code>{!Object.keys(source.mods).length&&<p>No managed packages here.</p>}
+ {Object.entries(source.mods).map(([id,m])=><button key={id} onClick={()=>run("migrate",id,source.path,"Copy saved "+m.name+" to this runner as disabled?")}>{m.name} · {m.source}</button>)}</>}
+ </details>
  <details><summary>Profiles · {model.profile||"Current setup"}</summary>
  <p>Save the current versions, settings and enabled states. Vanilla removes only managed files. Exported JSON references exact files without bundling them.</p>
  <div className="actions"><input aria-label="New profile name" placeholder="New profile name" value={profile} onChange={e=>setProfile(e.target.value)}/>
@@ -96,6 +113,7 @@ export default function Packages({runner,library,entries,refresh}:Props){
  <button onClick={()=>run("pin",id)}>{m.pin?"Unpin":"Pin version"}</button>
  <button onClick={()=>run("beta",id)}>{m.beta?"Include prereleases":"Stable releases"}</button>
  <label>Versions to keep <select value={m.retain||3} onChange={e=>run("retain",id,Number(e.target.value),"Change retention? Older rollback entries may be removed.")}>{[1,2,3,5,10,20].map(n=><option key={n}>{n}</option>)}</select></label></div>
+ <label>My compatibility rating for this runner <select value={m.compatibility||"Unknown"} onChange={e=>run("compatibility",id,e.target.value)}>{["Unknown","Working","Incompatible"].map(status=><option key={status}>{status}</option>)}</select></label>
  <details open={!!m.fork}><summary>Personal build {m.official?"· active":""}</summary>
  <p>Choose only your packaged output. Linking makes a preview copy.</p>
  <button onClick={async()=>{try{const path=await invoke<string|null>("build_folder");if(path)await run("linkDev",id,path)}catch(e){setError(String(e))}}}>Link folder</button>
@@ -114,7 +132,7 @@ export default function Packages({runner,library,entries,refresh}:Props){
  <div className="actions"><button onClick={()=>run("sync",id,null,"Accept the files currently on disk?")}>Adopt edits</button>
  <button onClick={()=>run("restore",id,null,"Restore backed up files over external changes?")}>Restore files</button></div></div>}
  <details><summary>{Object.keys(m.files).length} files</summary>{Object.keys(m.files).map(f=><code key={f}>mods/{f}</code>)}</details>
- <div className="actions"><button onClick={()=>run("toggle",id,null,(m.disabled?"Enable ":"Disable ")+m.name+"?")}>{m.disabled?"Enable":"Disable"}</button>
+ <div className="actions"><button onClick={()=>run("toggle",id,null,(m.disabled?"Compatibility: "+(m.compatibility||"Unknown")+". Enable ":"Disable ")+m.name+"?")}>{m.disabled?"Enable":"Disable"}</button>
  <button onClick={()=>run("remove",id,null,"Remove "+m.name+"? Keep deployed configuration files and replace the previous undo point.")}>Uninstall</button></div>
  </aside>)}
  </fieldset></section>

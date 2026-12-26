@@ -8,6 +8,7 @@ type Files = BTreeMap<String, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Mod {
+    compatibility: String,
     fork: Option<Version>,
     official: Option<Version>,
     dev: String,
@@ -223,8 +224,8 @@ fn deploy(
 
 fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Result<Value> {
     let _guard = LOCK.lock().map_err(err)?;
-    if !root.join("vodka.exe").is_file() {
-        return Err("VODKA folder unavailable.".into());
+    if crate::runner_name(root).is_none() {
+        return Err("Runner folder unavailable.".into());
     }
     let root = &root.canonicalize().map_err(err)?;
     let key = root.to_string_lossy().to_string();
@@ -320,6 +321,47 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     let mut before = deployed(&lib.mods);
     let mut desired = None;
     match action {
+        "compatibility" => {
+            let status = arg.as_str().ok_or("Choose compatibility")?;
+            if !matches!(status, "Unknown" | "Working" | "Incompatible") {
+                return Err("Invalid compatibility".into());
+            }
+            lib.mods.get_mut(id).ok_or("Missing mod")?.compatibility = status.into();
+        }
+        "migrate" => {
+            let from = PathBuf::from(arg.as_str().ok_or("Choose source")?)
+                .canonicalize()
+                .map_err(err)?;
+            if &from == root || crate::runner_name(&from).is_none() {
+                return Err("Choose another runner.".into());
+            }
+            let data: String = db
+                .query_row(
+                    "SELECT state FROM managed WHERE root=?1",
+                    [from.to_string_lossy()],
+                    |r| r.get(0),
+                )
+                .map_err(|_| "Open the source in Packages using this library first.")?;
+            let mut source: Library = serde_json::from_str(&data).map_err(err)?;
+            let mut package = source.mods.remove(id).ok_or("Missing source package")?;
+            for (f, h) in &package.files {
+                if read(root, f)?.is_some() {
+                    return Err(format!("Destination already exists: {f}"));
+                }
+                blob(&db, h)?;
+            }
+            package.disabled = true;
+            package.next = None;
+            package.compatibility.clear();
+            let new_id = format!(
+                "copy-{}",
+                digest(format!("{}|{id}", from.display()).as_bytes())
+            );
+            if lib.mods.contains_key(&new_id) {
+                return Err("Already copied".into());
+            }
+            lib.mods.insert(new_id, package);
+        }
         "list" | "recover" => {}
         "snapshot" | "duplicate" | "import" => {
             let name = id.trim();
@@ -690,6 +732,24 @@ mod tests {
         assert!(op("rollback", id, json!(0)).is_err());
         op("switchBuild", id, json!("official")).unwrap();
         assert_eq!(read(), b"old");
+    }
+    #[test]
+    fn migration() {
+        let (r, l) = setup();
+        let row = run(r.path(), l.path(), "adopt", "Test", json!(["a.dll"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        for exe in ["vodka-continued.exe", "larp-launcher.exe"] {
+            let dest = tempfile::tempdir().unwrap();
+            let root = dest.path();
+            fs::write(root.join(exe), []).unwrap();
+            fs::create_dir(root.join("mods")).unwrap();
+            let copied = run(root, l.path(), "migrate", id, json!(r.path())).unwrap();
+            assert!(!root.join("mods/a.dll").exists());
+            let target = copied["mods"].as_object().unwrap().keys().next().unwrap();
+            run(root, l.path(), "toggle", target, json!(null)).unwrap();
+            assert_eq!(fs::read(root.join("mods/a.dll")).unwrap(), b"old");
+            assert!(r.path().join("mods/a.dll").exists());
+        }
     }
     #[test]
     fn lifecycle() {

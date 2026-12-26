@@ -26,6 +26,15 @@ export default function App(){
  const [page,setPage]=useState(runner&&library?"Packages":"Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
  const [adding,setAdding]=useState(false); const demo=!runner;
+ const [runnerLabel,setLabel]=useState("Runner"),[report,setReport]=useState("");
+ useEffect(()=>{let active=true;
+ if(runner)invoke<string|null>("runner_label",{runner}).then(v=>{if(active){setLabel(v||"Runner");document.documentElement.style.setProperty("--a",v==="LARP"?"#ffba72":v==="VODKA Continued"?"#bcafff":"#55e7cb")}}).catch(()=>{if(active)setLabel("Runner")});
+ else{setLabel("VODKA");document.documentElement.style.removeProperty("--a")}
+ return()=>{active=false}},[runner]);
+ async function inspect(doctor:boolean){
+ setBusy(true);setReport("");
+ try{setReport(await invoke<string>("keystone",{doctor}))}catch(e){setReport(String(e))}finally{setBusy(false)}
+ }
  const [drop,setDrop]=useState("");
  useEffect(()=>{if(!isTauri())return;const off=getCurrentWebview().onDragDropEvent(({payload})=>{
  if(payload.type!=="drop"||adding)return;
@@ -63,7 +72,7 @@ export default function App(){
    {full&&<button onClick={()=>setFull(false)}><ArrowLeft/> Back to {page.toLowerCase()}</button>}
    <Art item={item}/><div className="line"><h2>{label(item)}</h2><button aria-label="Favorite" aria-pressed={marked(item)} onClick={()=>star(item)}><Star fill={marked(item)?"currentColor":"none"}/></button></div>
    <p>{item.kind}</p>
-   <dl><dt>Runner</dt><dd>VODKA</dd><dt>{demo?"Version":"Size"}</dt><dd>{item.version??bytes(item.size)}</dd><dt>Source</dt><dd>{demo?"Sample data":"Local scan"}</dd></dl>
+   <dl><dt>Runner</dt><dd>{runnerLabel}</dd><dt>{demo?"Version":"Size"}</dt><dd>{item.version??bytes(item.size)}</dd><dt>Source</dt><dd>{demo?"Sample data":"Local scan"}</dd></dl>
    <h4>Location</h4><code>{item.path}</code>
    {full?<><h4>Verification</h4><p>{demo?"This example is independent of your installed files.":"File detected. Activation, package version and in-game loading have not been verified."}</p>{runner&&<code>{runner}</code>}</>:<button className="wide" onClick={()=>setFull(true)}>Full details <ArrowUpRight/></button>}
  </aside>;
@@ -72,21 +81,24 @@ export default function App(){
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
    {nav("Packages",<Box/>)}{nav("Library",<Library/>)}{nav("Favorites",<Star/>)}
    <div className="push"/>{nav("Settings",<Settings/>)}<small>{metadata.version}</small></nav>
-   <main><header><Gamepad2/> VODKA <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":"Local inventory"}</small>
+   <main><header><Gamepad2/> {runnerLabel} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":"Local inventory"}</small>
    <button disabled={busy} onClick={()=>navigate("Settings")}><FolderOpen/> Folders</button>
-   <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and VODKA folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
+   <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Packages");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Packages"? (runner&&library?<Packages key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and VODKA folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
+   {page==="Packages"? (runner&&library?<Packages key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
  <label className="pref"><input type="checkbox" defaultChecked={pref("art")!=="off"} onChange={e=>save("art",e.target.checked?"on":"off")}/>Load public GitHub artwork</label>
- <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect VODKA without creating a library.</p>
-   {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"VODKA installation"}</h2>
-   <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select the folder containing vodka.exe. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
+ <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect a runner without creating a library.</p>
+   <aside><h2>Keystone · optional</h2><p>Inspect manifests in the game folder. Doctor uses Keystone’s own configured game and port. Native launch stays unchanged.</p>
+ <div className="line"><button disabled={busy} onClick={()=>inspect(false)}>Read manifests</button><button disabled={busy} onClick={()=>inspect(true)}>Run doctor…</button></div>
+ {report&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report}</pre>}</aside>
+ {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"Runner installation"}</h2>
+   <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select a folder containing vodka.exe, vodka-continued.exe or larp-launcher.exe. Verify the native mods layout first. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
    <code>{(isLib?library:runner)||"No folder selected"}</code>
    <div className="line"><button disabled={busy} onClick={()=>choose(isLib)}><FolderOpen/> Choose folder</button>
    {(isLib?library:runner)&&<button disabled={busy} onClick={()=>{save(isLib?"library":"runner","");if(isLib)setLibrary("");else setRunner("")}}>Disconnect</button>}</div></aside>)}
    <button onClick={()=>navigate("Library")}><ArrowLeft/> Return to library</button></section>:full&&item? <section className="detail">{panel}</section>:<>
-   <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":"ORIGINAL VODKA"}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
+   <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
    <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
    <div className="tools"><h2>{page==="Favorites"?page:demo?"Mods":"Files"}</h2><div className="push"/>
    <label><Search/><input aria-label="Search" placeholder="Search library" value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
