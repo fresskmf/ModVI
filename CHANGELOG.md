@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.1.0 — Windows preview
+
+- Browse sample entries or scan an original VODKA installation without changing its files.
+- Search, favorite and inspect entries in list, grid or table views.
+- Optionally save the latest inventory for each runner folder in a local SQLite library.
+- Retain support for library files and preferences created under the earlier Sidelane name.
+
+Installation, updates and mod activation are outside this preview.
