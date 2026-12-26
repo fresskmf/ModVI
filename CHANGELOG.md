@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 — Snapshot package profiles and synchronize external edits
+
+Save, duplicate, delete and switch profiles. Vanilla disables managed files. Previous captures the last setup. JSON exchange checks local package and configuration hashes, without bundling private files.
+
 ## 0.5.0 — Inspect dropped archives and guide VISE and Modmee setup
 
 Add personal folder rules, drag and drop and local 7Z/RAR via 7-Zip. Check VISE-related filenames, open official download pages and hand off a selected Modmee setup with confirmation. File checks do not establish in-game success.

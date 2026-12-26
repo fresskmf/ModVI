@@ -316,6 +316,7 @@ fn apply(pack: Package) -> Result<()> {
     } = pack.preview;
     let db = open_db(&pack.library)?;
     validate(&runner, &receipt.files)?;
+    manage::reserve_check(&db, &runner, &receipt.files)?;
     let encoded = serde_json::to_string(&receipt).map_err(err)?;
     db.execute(
         "INSERT INTO installs(runner,receipt) VALUES(?1,?2)",

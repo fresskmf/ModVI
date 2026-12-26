@@ -4,11 +4,19 @@ import "./Packages.css";
 type Version={source:string;files:Record<string,string>};
 type Release={tag_name:string;body:string|null;assets:{name:string;id:number}[]};
 type Mod={pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
-type Model={mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
+type Model={profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
 type Props={runner:string;library:string;entries:{path:string}[];refresh:()=>Promise<void>};
 export default function Packages({runner,library,entries,refresh}:Props){
- const [model,setModel]=useState<Model>({mods:{},issues:{},undo:false});
+ const [model,setModel]=useState<Model>({profile:"",profiles:{},mods:{},issues:{},undo:false});
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[name,setName]=useState("");
+ const [profile,setProfile]=useState("");
+ async function transfer(packages?:Record<string,Mod>){
+ try{
+ const data=packages?JSON.stringify(Object.values(packages).map(({name,source,files,disabled})=>({name,source,files,disabled})),null,2):null;
+ const result=await invoke("profile_file",{data});
+ if(result&&!data)await run("import",profile,result);
+ }catch(e){setError(String(e))}
+ }
  const [selected,pick]=useState<string[]>([]);
  const [checks,check]=useState<Record<string,Release|string>>({});
  const mods=Object.entries(model.mods);
@@ -39,6 +47,17 @@ export default function Packages({runner,library,entries,refresh}:Props){
  {error&&<p role="alert">{error}</p>}
  {busy&&<progress/>}
  <fieldset disabled={busy}>
+ <details><summary>Profiles · {model.profile||"Current setup"}</summary>
+ <p>Save the current versions, settings and enabled states. Vanilla removes only managed files. Exported JSON references exact files without bundling them.</p>
+ <div className="actions"><input aria-label="New profile name" placeholder="New profile name" value={profile} onChange={e=>setProfile(e.target.value)}/>
+ <button disabled={!profile} onClick={()=>run("snapshot",profile)}>Save snapshot</button>
+ <button disabled={!profile} onClick={()=>transfer()}>Import JSON</button>
+ <button onClick={()=>transfer(model.mods)}>Export current</button></div>
+ {["Vanilla",...Object.keys(model.profiles)].map(n=><div key={n} className="actions"><b>{n}</b>
+ <button onClick={()=>run("switch",n,null,"Apply "+n+" and save this setup as Previous?")}>Apply</button>
+ {n!=="Vanilla"&&<><button disabled={!profile} onClick={()=>run("duplicate",profile,n)}>Duplicate</button>
+ <button onClick={()=>transfer(model.profiles[n])}>Export</button>
+ <button onClick={()=>run("deleteProfile",n,null,"Delete saved profile "+n+"?")}>Delete</button></>}</div>)}</details>
  {error.includes("Recover")&&<button onClick={()=>run("recover","",null,"Restore the previous files?")}>Recover</button>}
  {ready.length>1&&<button className="primary" onClick={()=>run("upgrade","",ready,"Apply all "+ready.length+" reviewed updates?")}>Apply all staged updates ({ready.length})</button>}
  {model.undo&&<button onClick={()=>run("undo","",null,"Restore the last removed package?")}>Undo last removal</button>}

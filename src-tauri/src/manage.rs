@@ -21,6 +21,8 @@ struct Mod {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Library {
+    profiles: BTreeMap<String, BTreeMap<String, Mod>>,
+    profile: String,
     mods: BTreeMap<String, Mod>,
     seen: i64,
     undo: Option<(String, Mod)>,
@@ -313,6 +315,81 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     let mut desired = None;
     match action {
         "list" | "recover" => {}
+        "snapshot" | "duplicate" | "import" => {
+            let name = id.trim();
+            if name.is_empty()
+                || name.len() > 80
+                || matches!(name, "Vanilla" | "Previous")
+                || lib.profiles.contains_key(name)
+            {
+                return Err("Choose a unique profile name.".into());
+            }
+            let mut snap = if action == "duplicate" {
+                lib.profiles
+                    .get(arg.as_str().ok_or("Missing profile")?)
+                    .cloned()
+                    .ok_or("Missing profile")?
+            } else {
+                lib.mods.clone()
+            };
+            if action == "snapshot" && !issues.is_empty() {
+                return Err("Resolve external changes before saving.".into());
+            }
+            if action == "import" {
+                let spec: Vec<Value> = serde_json::from_value(arg).map_err(err)?;
+                let mut chosen = HashSet::new();
+                for m in snap.values_mut() {
+                    m.disabled = true
+                }
+                for v in spec {
+                    let (key, m) = snap
+                        .iter_mut()
+                        .find(|(_, m)| {
+                            v["name"] == m.name
+                                && v["source"] == m.source
+                                && v["files"] == json!(m.files)
+                        })
+                        .ok_or(
+                            "Missing exact package or settings. Import the matching files first.",
+                        )?;
+                    if !chosen.insert(key.clone()) {
+                        return Err("Duplicate package in profile.".into());
+                    }
+                    m.disabled = v["disabled"].as_bool().ok_or("Invalid deployment state")?;
+                }
+            }
+            for m in snap.values_mut() {
+                m.next = None
+            }
+            lib.profiles.insert(name.to_owned(), snap);
+        }
+        "deleteProfile" => {
+            lib.profiles.remove(id);
+            if lib.profile == id {
+                lib.profile.clear()
+            }
+        }
+        "switch" => {
+            if !issues.is_empty() {
+                return Err("Resolve external changes before switching.".into());
+            }
+            let mut snap = if id == "Vanilla" {
+                BTreeMap::new()
+            } else {
+                lib.profiles.get(id).cloned().ok_or("Missing profile")?
+            };
+            lib.profiles.insert("Previous".into(), lib.mods.clone());
+            for (k, m) in &lib.mods {
+                snap.entry(k.clone()).or_insert_with(|| {
+                    let mut off = m.clone();
+                    off.disabled = true;
+                    off
+                });
+            }
+            lib.mods = snap;
+            lib.profile = id.into();
+            lib.undo = None;
+        }
         "pin" | "beta" | "retain" | "rollback" | "cancel" => {
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
             match action {
@@ -481,7 +558,9 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             &lib,
         )?;
     }
-    Ok(json!({"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}))
+    Ok(
+        json!({"profiles":lib.profiles,"profile":lib.profile,"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}),
+    )
 }
 #[tauri::command]
 pub async fn manage(
@@ -526,6 +605,22 @@ mod tests {
         assert_eq!(m.history[0].source, "3");
     }
     #[test]
+    fn profiles_restore() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Native", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        op("snapshot", "Normal", Value::Null).unwrap();
+        fs::write(r.path().join("mods/a.ini"), b"new").unwrap();
+        assert!(op("switch", "Vanilla", Value::Null).is_err());
+        op("sync", id, Value::Null).unwrap();
+        op("switch", "Vanilla", Value::Null).unwrap();
+        assert!(!r.path().join("mods/a.dll").exists());
+        op("switch", "Normal", Value::Null).unwrap();
+        assert_eq!(fs::read(r.path().join("mods/a.ini")).unwrap(), b"keep");
+        assert!(op("import", "Bad", json!([{"name":"absent"}])).is_err());
+    }
+    #[test]
     fn lifecycle() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -542,4 +637,67 @@ mod tests {
         op("undo", "", Value::Null).unwrap();
         assert_eq!(fs::read(r.path().join("mods/a.dll")).unwrap(), b"old");
     }
+}
+
+pub fn reserve_check(db: &Connection, root: &Path, files: &[String]) -> Result<()> {
+    if !db.table_exists(None, "managed").map_err(err)? {
+        return Ok(());
+    }
+    let state: Option<String> = db
+        .query_row(
+            "SELECT state FROM managed WHERE root=?1",
+            [root.to_string_lossy()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    if let Some(s) = state {
+        let lib: Library = serde_json::from_str(&s).map_err(err)?;
+        let paths: HashSet<_> = files.iter().map(|p| p.to_lowercase()).collect();
+        if lib
+            .mods
+            .values()
+            .flat_map(|m| m.files.keys())
+            .any(|f| paths.contains(&f.to_lowercase()))
+        {
+            return Err(
+                "Managed package already owns these paths. Use Packages to enable or update it."
+                    .into(),
+            );
+        }
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn profile_file(app: tauri::AppHandle, data: Option<String>) -> Result<Option<Value>> {
+    let picker = app.dialog().file().add_filter("ModVI profile", &["json"]);
+    if let Some(text) = data {
+        if let Some(file) = picker
+            .set_file_name("ModVI-profile.json")
+            .blocking_save_file()
+        {
+            let path = file.into_path().map_err(err)?;
+            if path.extension().unwrap_or_default() != "json" {
+                return Err("Use a .json filename".into());
+            }
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(err)?
+                .write_all(text.as_bytes())
+                .map_err(err)?;
+        }
+        return Ok(None);
+    }
+    if let Some(file) = picker.blocking_pick_file() {
+        let mut buf = Vec::new();
+        fs::File::open(file.into_path().map_err(err)?)
+            .map_err(err)?
+            .take(4 * 1024 * 1024)
+            .read_to_end(&mut buf)
+            .map_err(err)?;
+        return Ok(Some(serde_json::from_slice(&buf).map_err(err)?));
+    }
+    Ok(None)
 }
