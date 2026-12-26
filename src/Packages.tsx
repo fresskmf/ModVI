@@ -3,7 +3,7 @@ import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
 type Version={source:string;files:Record<string,string>};
 type Release={tag_name:string;body:string|null;assets:{name:string;id:number}[]};
-type Mod={pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
+type Mod={fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
 type Props={runner:string;library:string;entries:{path:string}[];refresh:()=>Promise<void>};
 export default function Packages({runner,library,entries,refresh}:Props){
@@ -39,8 +39,8 @@ export default function Packages({runner,library,entries,refresh}:Props){
  const ready=mods.filter(([id,m])=>m.next&&!m.pin&&!model.issues[id]).map(([id])=>id);
  useEffect(()=>{let active=true;
  for(const [id,m] of mods){
- if(!m.source.startsWith("https://github.com/")||m.pin||m.next)continue;
- const link=m.source.split(" · ")[0].split("/releases")[0];
+ const upstream=m.official?.source||m.source;if(!upstream.startsWith("https://github.com/")||m.pin||m.next)continue;
+ const link=upstream.split(" · ")[0].split("/releases")[0];
  invoke<Release>("check_release",{link,beta:m.beta}).then(r=>{if(active)check(c=>({...c,[id]:r}))}).catch(e=>{if(active)check(c=>({...c,[id]:String(e)}))})
  }
  return()=>{active=false};
@@ -96,10 +96,17 @@ export default function Packages({runner,library,entries,refresh}:Props){
  <button onClick={()=>run("pin",id)}>{m.pin?"Unpin":"Pin version"}</button>
  <button onClick={()=>run("beta",id)}>{m.beta?"Include prereleases":"Stable releases"}</button>
  <label>Versions to keep <select value={m.retain||3} onChange={e=>run("retain",id,Number(e.target.value),"Change retention? Older rollback entries may be removed.")}>{[1,2,3,5,10,20].map(n=><option key={n}>{n}</option>)}</select></label></div>
- {m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}</button>)}
+ <details open={!!m.fork}><summary>Personal build {m.official?"· active":""}</summary>
+ <p>Choose only your packaged output. Linking makes a preview copy.</p>
+ <button onClick={async()=>{try{const path=await invoke<string|null>("build_folder");if(path)await run("linkDev",id,path)}catch(e){setError(String(e))}}}>Link folder</button>
+ {m.fork&&<><code>{m.dev}</code><button onClick={()=>run("linkDev",id,m.dev)}>Refresh preview</button>
+ {Object.entries(m.fork.files).map(([f,h])=><code key={f}>{m.files[f]===h?"Same":m.files[f]?"Changed":"New"} · {f}</code>)}
+ <button disabled={m.pin} onClick={()=>run("switchBuild",id,"fork","Use this trusted build and preserve settings?")}>Use personal build</button></>}
+ {m.official&&<button onClick={()=>run("switchBuild",id,"official","Restore the original package?")}>Restore original</button>}</details>
+ {!m.official&&m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}</button>)}
  {checks[id]&&(()=>{const r=checks[id];if(typeof r==="string")return <p>{r}</p>;
- if(r.tag_name===m.source.split(" · ")[1])return <small>Current release</small>;
- return <details open><summary>Release available · {r.tag_name}</summary><p>{r.body?.slice(0,3500)}</p>{r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
+ if(r.tag_name===(m.official?.source||m.source).split(" · ")[1])return <small>Current release</small>;
+ return <details open><summary>Release available · {r.tag_name}</summary><p>{r.body?.slice(0,3500)}</p>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
  {m.next&&<><details open><summary>Staged · {m.next.source}</summary>
  {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{f}</code>)}</details>
  <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],"Install this trusted release and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}

@@ -8,6 +8,9 @@ type Files = BTreeMap<String, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Mod {
+    fork: Option<Version>,
+    official: Option<Version>,
+    dev: String,
     pin: bool,
     beta: bool,
     retain: usize,
@@ -407,7 +410,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 }
                 "cancel" => m.next = None,
                 _ => {
-                    if m.pin || issues.contains_key(id) {
+                    if m.official.is_some() || m.pin || issues.contains_key(id) {
                         return Err("Resolve edits and unpin first.".into());
                     }
                     let i = arg.as_u64().ok_or("Missing version")? as usize;
@@ -419,9 +422,52 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 }
             }
         }
+        "linkDev" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
+            let path = PathBuf::from(arg.as_str().ok_or("Choose a build directory")?);
+            if !path.is_dir() || path.join(".git").exists() {
+                return Err("Select only the packaged build output.".into());
+            }
+            let mut files = Files::new();
+            for (f, b) in layout(local(&path)?)? {
+                if f.split('/').any(|x| x.starts_with('.')) {
+                    return Err("Remove hidden files from build output.".into());
+                }
+                files.insert(f, store(&db, &b)?);
+            }
+            m.dev = path.to_string_lossy().into_owned();
+            m.fork = Some(Version {
+                source: format!("Local build · {}", m.dev),
+                files,
+            });
+        }
+        "switchBuild" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
+            if m.pin || issues.contains_key(id) || m.next.is_some() {
+                return Err("Resolve edits, discard staged updates and unpin first.".into());
+            }
+            let mut next = if arg == "official" {
+                m.official.take().ok_or("No original package")?
+            } else {
+                if m.official.is_none() {
+                    m.official = Some(Version {
+                        source: m.source.clone(),
+                        files: m.files.clone(),
+                    });
+                }
+                m.fork.clone().ok_or("Link a build first")?
+            };
+            for (f, h) in &m.files {
+                if config(f) {
+                    next.files.insert(f.clone(), h.clone());
+                }
+            }
+            m.files = next.files;
+            m.source = next.source;
+        }
         "stage" => {
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
-            if m.pin || issues.contains_key(id) {
+            if m.official.is_some() || m.pin || issues.contains_key(id) {
                 return Err("Resolve edits and unpin first.".into());
             }
             let repo = m
@@ -450,7 +496,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             for v in ids {
                 let k = v.as_str().ok_or("Invalid selection")?;
                 let m = lib.mods.get_mut(k).ok_or("Missing mod")?;
-                if m.pin || issues.contains_key(k) {
+                if m.official.is_some() || m.pin || issues.contains_key(k) {
                     return Err("Resolve edits and unpin before updating.".into());
                 }
                 let next = m.next.take().ok_or("No staged update")?;
@@ -629,6 +675,23 @@ mod tests {
         assert!(op("import", "Bad", json!([{"name":"absent"}])).is_err());
     }
     #[test]
+    fn personal_build() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("a.dll"), b"custom").unwrap();
+        op("linkDev", id, json!(d.path())).unwrap();
+        let read = || fs::read(r.path().join("mods/a.dll")).unwrap();
+        assert_eq!(read(), b"old");
+        op("switchBuild", id, json!("fork")).unwrap();
+        assert_eq!(read(), b"custom");
+        assert!(op("rollback", id, json!(0)).is_err());
+        op("switchBuild", id, json!("official")).unwrap();
+        assert_eq!(read(), b"old");
+    }
+    #[test]
     fn lifecycle() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -716,4 +779,14 @@ pub async fn approve(app: tauri::AppHandle, question: String) -> bool {
         .title("ModVI")
         .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
         .blocking_show()
+}
+#[tauri::command]
+pub async fn build_folder(app: tauri::AppHandle) -> Result<Option<PathBuf>> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .set_title("Choose packaged build output only")
+        .blocking_pick_folder()
+        .map(|f| f.into_path().map_err(err))
+        .transpose()
 }

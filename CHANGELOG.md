@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 — Track personal builds and restore originals
+
+Link a packaged build folder, refresh the file preview, switch builds while preserving settings and monitor upstream GitHub releases. Restore the original before applying updates.
+
 ## 0.7.0 — Add artwork, activity, release notes and a review queue
 
 Choose custom artwork or load public GitHub cards. Filter packages, review release notes, see recent activity and queue update downloads before applying changes. Settings control artwork and motion.
