@@ -6,7 +6,7 @@ import "./AddMod.css";
 type Receipt = {source:string; files:string[]; bytes:number};
 type Preview = {token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
-type Props = {runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
+type Props = {drop:string;runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
 type Asset={id:number;name:string;size:number;digest:string|null};
 type Release={tag_name:string;prerelease:boolean;assets:Asset[]};
 
@@ -15,7 +15,7 @@ function Files({receipt}:{receipt:Receipt}) {
  <div className="destinations">{receipt.files.map(path=><code key={path}>mods/{path}</code>)}</div></>;
 }
 
-export default function AddMod({runner,library,close,refresh}:Props){
+export default function AddMod({drop,runner,library,close,refresh}:Props){
  const dialog=useRef<HTMLDialogElement>(null);
  const [preview,setPreview]=useState<Preview>();
  const [records,setRecords]=useState<RecordRow[]>();
@@ -27,6 +27,10 @@ export default function AddMod({runner,library,close,refresh}:Props){
  const [release,setRelease]=useState<Release>();
  const [github,showGithub]=useState(false);
  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close()},[]);
+ const [prefix,setPrefix]=useState("");
+ const [rules,setRules]=useState<string[]>(()=>JSON.parse(localStorage.getItem("modvi.rules")||"[]"));
+ const [guide,setGuide]=useState("");
+ function setup(kind:string){void run("Checking setup…",async()=>setGuide(await invoke<string>("guide",{runner,kind})))}
  function dismiss(){if(!busy){void invoke("discard");close()}}
  async function run(label:string,task:()=>Promise<void>){
    setError("");setBusy(label);
@@ -34,7 +38,7 @@ export default function AddMod({runner,library,close,refresh}:Props){
  }
  function inspect(folder:boolean){
    void run("Inspecting package…",async()=>{
-    const result=await invoke<Preview|null>("inspect_local",{runner,library,folder});
+    const result=await invoke<Preview|null>("inspect_local",{runner,library,folder,prefix});
     if(result)setPreview(result);
    });
  }
@@ -83,9 +87,18 @@ export default function AddMod({runner,library,close,refresh}:Props){
  <button onClick={back}>Back</button></>:
  <><p>Import a native VODKA mod. Review all destinations before anything is copied.</p>
  <button onClick={()=>{showGithub(true);setError("")}}>Import from GitHub</button>
- <button onClick={()=>inspect(false)}><Archive/>Choose ZIP archive</button>
+ {drop&&<button onClick={()=>void run("Inspecting…",async()=>setPreview(await invoke<Preview>("drop_package",{runner,library,path:drop,prefix})))}>Inspect dropped package · {drop.split(/[\\/]/).pop()}</button>}
+ <details><summary>Personal layout recipes</summary><p>Use only this folder inside the package. Leave blank for automatic detection.</p>
+ <input type="url" list="recipes" placeholder="Example: release/bin" value={prefix} onChange={e=>setPrefix(e.target.value)}/>
+ <datalist id="recipes">{rules.map(r=><option key={r}>{r}</option>)}</datalist>
+ <button disabled={!prefix} onClick={()=>{const next=[...new Set([...rules,prefix])];setRules(next);localStorage.setItem("modvi.rules",JSON.stringify(next))}}>Save folder rule</button></details>
+ <button onClick={()=>inspect(false)}><Archive/>Choose ZIP, 7Z or RAR</button>
  <button onClick={()=>inspect(true)}><FolderOpen/>Choose extracted folder</button>
- <small>Choose a package with a mods folder or loose DLL or ASI files. Up to 256 MiB. Official installers require separate setup.</small>
+ <details><summary>Modmee and VISE setup</summary><p>Modmee requires VISE. Check your destination, back up saves and extract the Universal ZIP. Setup may be unsigned.</p>
+ <button onClick={()=>setup("check")}>Check installed files</button>
+ <button onClick={()=>setup("vise")}>Get VISE ↗</button><button onClick={()=>setup("modmee")}>Get Modmee ↗</button>
+ <button onClick={()=>setup("install")}>Choose extracted Modmee installer</button><p>{guide}</p></details>
+ <small>7Z and RAR require 7-Zip. Choose a package with a mods folder or loose DLL or ASI files. Up to 256 MiB. Official installers require separate setup.</small>
  <button onClick={()=>void run("Reading history…",async()=>setRecords(await invoke<RecordRow[]>("history",{library,runner})))}><History/>Install history</button></>}
  </fieldset></dialog>
 }

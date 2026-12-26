@@ -1,3 +1,5 @@
+#[path = "extras.rs"]
+pub mod extras;
 #[path = "manage.rs"]
 pub mod manage;
 use super::{database, err, library_file};
@@ -104,6 +106,16 @@ pub fn zip_files(input: impl Read + std::io::Seek) -> Result<Payload> {
 }
 fn local(src: &Path) -> Result<Payload> {
     if !src.is_dir() {
+        if matches!(
+            src.extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase()
+                .as_str(),
+            "rar" | "7z"
+        ) {
+            return extras::archive(src);
+        }
         let file = fs::File::open(src).map_err(err)?;
         if file.metadata().map_err(err)?.len() > LIMIT {
             return Err("ZIP exceeds 256 MiB.".into());
@@ -268,12 +280,15 @@ pub async fn inspect_local(
     runner: PathBuf,
     library: PathBuf,
     folder: bool,
+    prefix: String,
 ) -> Result<Option<Preview>> {
     let picker = app.dialog().file();
     let choice = if folder {
         picker.blocking_pick_folder()
     } else {
-        picker.add_filter("ZIP", &["zip"]).blocking_pick_file()
+        picker
+            .add_filter("Archive", &["zip", "7z", "rar"])
+            .blocking_pick_file()
     };
     let Some(choice) = choice else {
         return Ok(None);
@@ -284,7 +299,7 @@ pub async fn inspect_local(
         .ok_or("Select one mod package.")?
         .to_string_lossy()
         .into_owned();
-    let files = local(&src)?;
+    let files = extras::recipe(local(&src)?, &prefix)?;
     prepare(&state, runner, library, source, files).map(Some)
 }
 #[tauri::command]

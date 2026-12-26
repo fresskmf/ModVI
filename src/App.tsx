@@ -1,3 +1,4 @@
+import {getCurrentWebview} from "@tauri-apps/api/webview";
 import Packages from "./Packages";
 import AddMod from "./AddMod";
 import metadata from "../package.json";
@@ -23,7 +24,13 @@ export default function App(){
  const [view,setView]=useState(pref("view")||"List"), [compact,setCompact]=useState(pref("compact")==="true");
  const [page,setPage]=useState("Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
- const [adding,setAdding]=useState(false); const demo=!runner; const [revision,bump]=useState(0);
+ const [adding,setAdding]=useState(false); const demo=!runner;
+ const [drop,setDrop]=useState("");
+ useEffect(()=>{if(!isTauri())return;const off=getCurrentWebview().onDragDropEvent(({payload})=>{
+ if(payload.type!=="drop"||adding)return;
+ if(!runner||!library||payload.paths.length!==1){setError("Set up both folders and drop one package at a time.");return}
+ setDrop(payload.paths[0]);setAdding(true)
+ });return()=>{void off.then(fn=>fn())}},[runner,library,adding]); const [revision,bump]=useState(0);
  const key=(e:Entry)=>JSON.stringify([runner,e.path]);
  const marked=(e:Entry)=>stars.includes(key(e));
  const all=demo?samples:entries;
@@ -67,7 +74,7 @@ export default function App(){
    <main><header><Gamepad2/> VODKA <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":"Local inventory"}</small>
    <button disabled={busy} onClick={()=>navigate("Settings")}><FolderOpen/> Folders</button>
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and VODKA folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {adding&&<AddMod runner={runner} library={library} close={()=>setAdding(false)} refresh={async()=>{navigate("Packages");await refresh()}}/>}
+   {adding&&<AddMod runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Packages");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
    {page==="Packages"? (runner&&library?<Packages key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and VODKA folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1><p>Choose your folders independently. You can inspect VODKA without creating a library.</p>
    {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"VODKA installation"}</h2>

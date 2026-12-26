@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 — Inspect dropped archives and guide VISE and Modmee setup
+
+Add personal folder rules, drag and drop and local 7Z/RAR via 7-Zip. Check VISE-related filenames, open official download pages and hand off a selected Modmee setup with confirmation. File checks do not establish in-game success.
+
 ## 0.4.0 — Review GitHub updates and retain package versions
 
 Check public GitHub sources when Packages opens. Preview release files before applying individual or grouped updates. Pin packages, choose stable or prerelease and retain rollback versions. Current configuration files are carried forward. Historical content blobs remain cached.
