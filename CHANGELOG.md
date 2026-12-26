@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 — Review GitHub updates and retain package versions
+
+Check public GitHub sources when Packages opens. Preview release files before applying individual or grouped updates. Pin packages, choose stable or prerelease and retain rollback versions. Current configuration files are carried forward. Historical content blobs remain cached.
+
 ## 0.3.0 — Manage packages, detect changes and restore files
 
 Group receipts and adopt existing native files. Back up content in the selected library before switching deployment, restoring changes or undoing the latest uninstall. Check native launcher switches separately.

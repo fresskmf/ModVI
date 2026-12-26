@@ -24,6 +24,8 @@ pub struct Asset {
 }
 #[derive(Deserialize, Serialize)]
 pub struct Release {
+    #[serde(default)]
+    body: Option<String>,
     tag_name: String,
     assets: Vec<Asset>,
     prerelease: bool,
@@ -196,6 +198,37 @@ pub async fn github_preview(
     prepare(&state, runner, library, name, files)
 }
 
+#[tauri::command]
+pub async fn check_release(link: String, beta: bool) -> Result<Release> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let c = client()?;
+        if !beta {
+            return lookup(&c, &link);
+        }
+        let endpoint = endpoint(&link)?;
+        let raw = get(&c, endpoint.trim_end_matches("/latest"), 4 * 1024 * 1024)?;
+        let list: Vec<Release> = serde_json::from_slice(&raw).map_err(err)?;
+        let mut first = list.into_iter().next().ok_or("No releases")?;
+        first
+            .assets
+            .retain(|a| a.name.to_lowercase().ends_with(".zip"));
+        Ok(first)
+    })
+    .await
+    .map_err(err)?
+}
+pub fn release_files(repo: &str, tag: &str, id: u64) -> Result<(String, Payload)> {
+    let release = lookup(&client()?, &format!("{repo}/releases/tag/{tag}"))?;
+    let a = release
+        .assets
+        .iter()
+        .find(|a| a.id == id && release.tag_name == tag)
+        .ok_or("Release changed")?;
+    Ok((
+        format!("{repo} · {tag} · {}", a.name),
+        crate::install::layout(download(a)?)?,
+    ))
+}
 #[cfg(test)]
 mod tests {
     use super::*;

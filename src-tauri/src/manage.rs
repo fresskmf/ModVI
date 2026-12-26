@@ -8,6 +8,11 @@ type Files = BTreeMap<String, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Mod {
+    pin: bool,
+    beta: bool,
+    retain: usize,
+    history: Vec<Version>,
+    next: Option<Version>,
     name: String,
     files: Files,
     disabled: bool,
@@ -21,6 +26,31 @@ struct Library {
     undo: Option<(String, Mod)>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct Version {
+    source: String,
+    files: Files,
+}
+fn swap_version(m: &mut Mod, mut next: Version) {
+    for (f, h) in &m.files {
+        if config(f) {
+            next.files.insert(f.clone(), h.clone());
+        }
+    }
+    let old = Version {
+        source: m.source.clone(),
+        files: m.files.clone(),
+    };
+    m.history.insert(0, old);
+    m.history.truncate(if m.retain == 0 {
+        2
+    } else {
+        m.retain.saturating_sub(1)
+    });
+    m.source = next.source;
+    m.files = next.files;
+    m.next = None;
+}
 fn config(p: &str) -> bool {
     matches!(
         p.rsplit('.')
@@ -283,6 +313,70 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     let mut desired = None;
     match action {
         "list" | "recover" => {}
+        "pin" | "beta" | "retain" | "rollback" | "cancel" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
+            match action {
+                "pin" => m.pin = !m.pin,
+                "beta" => {
+                    m.beta = !m.beta;
+                    m.next = None
+                }
+                "retain" => {
+                    m.retain = arg.as_u64().unwrap_or(3).clamp(1, 20) as usize;
+                    m.history.truncate(m.retain - 1)
+                }
+                "cancel" => m.next = None,
+                _ => {
+                    if m.pin || issues.contains_key(id) {
+                        return Err("Resolve edits and unpin first.".into());
+                    }
+                    let i = arg.as_u64().ok_or("Missing version")? as usize;
+                    if i >= m.history.len() {
+                        return Err("Missing version".into());
+                    }
+                    let v = m.history.remove(i);
+                    swap_version(m, v)
+                }
+            }
+        }
+        "stage" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
+            if m.pin || issues.contains_key(id) {
+                return Err("Resolve edits and unpin first.".into());
+            }
+            let repo = m
+                .source
+                .split(" · ")
+                .next()
+                .unwrap()
+                .split("/releases")
+                .next()
+                .unwrap()
+                .trim_end_matches('/')
+                .trim_end_matches(".git");
+            let (source, data) = crate::github::release_files(
+                repo,
+                arg["tag"].as_str().ok_or("Missing tag")?,
+                arg["asset"].as_u64().ok_or("Missing asset")?,
+            )?;
+            let mut files = Files::new();
+            for (f, b) in data {
+                files.insert(f, store(&db, &b)?);
+            }
+            m.next = Some(Version { source, files });
+        }
+        "upgrade" => {
+            let ids = arg.as_array().ok_or("Select updates")?;
+            for v in ids {
+                let k = v.as_str().ok_or("Invalid selection")?;
+                let m = lib.mods.get_mut(k).ok_or("Missing mod")?;
+                if m.pin || issues.contains_key(k) {
+                    return Err("Resolve edits and unpin before updating.".into());
+                }
+                let next = m.next.take().ok_or("No staged update")?;
+                swap_version(m, next);
+            }
+        }
         "adopt" => {
             let mut m = Mod {
                 name: id.trim().to_owned(),
@@ -413,6 +507,23 @@ mod tests {
         fs::write(root.path().join("mods/a.ini"), b"keep").unwrap();
         database(lib.path()).unwrap();
         (root, lib)
+    }
+    #[test]
+    fn history_preserves_config() {
+        let mut m = Mod::default();
+        m.files.insert("a.ini".into(), "mine".into());
+        for n in 1..5 {
+            swap_version(
+                &mut m,
+                Version {
+                    source: n.to_string(),
+                    files: Files::new(),
+                },
+            )
+        }
+        assert_eq!(m.history.len(), 2);
+        assert_eq!(m.files["a.ini"], "mine");
+        assert_eq!(m.history[0].source, "3");
     }
     #[test]
     fn lifecycle() {

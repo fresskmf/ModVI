@@ -185,6 +185,7 @@ pub fn run() {
             install::history,
             install::manage::manage,
             github::github_preview,
+            github::check_release,
             github::github_release
         ])
         .run(tauri::generate_context!())
