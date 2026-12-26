@@ -1,3 +1,5 @@
+#[path = "manage.rs"]
+pub mod manage;
 use super::{database, err, library_file};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -293,6 +295,7 @@ pub fn discard(state: tauri::State<Pending>) {
 }
 
 fn apply(pack: Package) -> Result<()> {
+    let _guard = manage::LOCK.lock().map_err(err)?;
     let Preview {
         runner, receipt, ..
     } = pack.preview;

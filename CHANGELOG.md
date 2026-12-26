@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 — Manage packages, detect changes and restore files
+
+Group receipts and adopt existing native files. Back up content in the selected library before switching deployment, restoring changes or undoing the latest uninstall. Check native launcher switches separately.
+
 ## 0.2.1 — GitHub release imports
 
 - Browse ZIP assets from a public repository or specific tag and check size and published SHA-256 before preview.

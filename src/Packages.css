@@ -1,0 +1,13 @@
+.packages{max-width:1050px;margin:auto;overflow-wrap:anywhere}
+.packages fieldset{display:grid;gap:14px;padding:0;border:0;min-width:0}
+.packages .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.packages button:hover{border-color:var(--a)}
+.packages aside{padding:20px}
+.packages details{max-height:270px;overflow:auto;margin:10px 0}
+.packages summary{color:var(--a);cursor:pointer;margin-bottom:10px}
+.packages input,.packages select{background:#111722;color:inherit;padding:10px;border:1px solid #424955;border-radius:6px;width:auto;max-width:100%}
+.packages input[type=checkbox]{accent-color:var(--a)}
+.packages .warn{padding:10px;background:#493225;border-radius:8px}
+.packages progress{width:100%;accent-color:var(--a)}
+.packages code{padding:3px}
+.packages label{height:auto;padding:8px}

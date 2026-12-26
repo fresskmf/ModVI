@@ -1,0 +1,434 @@
+use super::*;
+use rusqlite::OptionalExtension;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub static LOCK: Mutex<()> = Mutex::new(());
+type Files = BTreeMap<String, String>;
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Mod {
+    name: String,
+    files: Files,
+    disabled: bool,
+    source: String,
+}
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Library {
+    mods: BTreeMap<String, Mod>,
+    seen: i64,
+    undo: Option<(String, Mod)>,
+}
+
+fn config(p: &str) -> bool {
+    matches!(
+        p.rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "ini" | "cfg" | "json" | "toml" | "yaml" | "yml" | "xml"
+    )
+}
+fn read(root: &Path, p: &str) -> Result<Option<Vec<u8>>> {
+    let path = target(root, p)?;
+    if !path.try_exists().map_err(err)? {
+        return Ok(None);
+    }
+    Ok(Some(take_file(
+        fs::File::open(path).map_err(err)?,
+        &mut LIMIT.clone(),
+    )?))
+}
+fn store(db: &Connection, b: &[u8]) -> Result<String> {
+    let hash = digest(b);
+    db.execute(
+        "INSERT OR IGNORE INTO content(hash,data) VALUES(?1,?2)",
+        params![hash, b],
+    )
+    .map_err(err)?;
+    Ok(hash)
+}
+fn blob(db: &Connection, hash: &str) -> Result<Vec<u8>> {
+    let bytes: Vec<u8> = db
+        .query_row("SELECT data FROM content WHERE hash=?1", [hash], |r| {
+            r.get(0)
+        })
+        .map_err(|_| "Backup unavailable. Reimport this version.")?;
+    if digest(&bytes) != hash {
+        return Err("Damaged backup.".into());
+    }
+    Ok(bytes)
+}
+fn check_owners(mods: &BTreeMap<String, Mod>) -> Result<()> {
+    let mut paths = HashSet::new();
+    for m in mods.values() {
+        for f in m.files.keys() {
+            valid(f)?;
+            if !paths.insert(f.to_lowercase()) {
+                return Err(format!("Shared file conflict: {f}"));
+            }
+        }
+    }
+    Ok(())
+}
+fn deployed(mods: &BTreeMap<String, Mod>) -> Files {
+    mods.values()
+        .filter(|m| !m.disabled)
+        .flat_map(|m| m.files.clone())
+        .collect()
+}
+fn put(root: &Path, p: &str, data: &[u8]) -> Result<()> {
+    let dst = target(root, p)?;
+    fs::create_dir_all(dst.parent().unwrap()).map_err(err)?;
+    let mut f = fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(dst)
+        .map_err(err)?;
+    f.write_all(data).map_err(err)?;
+    f.sync_all().map_err(err)?;
+    if read(root, p)?.as_deref() != Some(data) {
+        return Err(format!("Verification failed: {p}"));
+    }
+    Ok(())
+}
+#[derive(Serialize, Deserialize)]
+struct Change {
+    file: String,
+    old: Option<String>,
+    new: Option<String>,
+}
+fn apply_changes(db: &Connection, root: &Path, changes: &[Change], undo: bool) -> Result<()> {
+    for c in changes {
+        let (old, new) = if undo {
+            (&c.new, &c.old)
+        } else {
+            (&c.old, &c.new)
+        };
+        let actual = read(root, &c.file)?.map(|v| digest(&v));
+        if actual == *new {
+            continue;
+        }
+        if actual != *old && !(undo && actual.is_none()) {
+            return Err(format!("External change: {}", c.file));
+        }
+        let data = new.as_ref().map(|h| blob(db, h)).transpose()?;
+        if actual.is_some() {
+            fs::remove_file(target(root, &c.file)?).map_err(err)?
+        }
+        if let Some(b) = data {
+            put(root, &c.file, &b)?
+        }
+    }
+    Ok(())
+}
+fn deploy(
+    db: &Connection,
+    root: &Path,
+    key: &str,
+    old: Files,
+    new: Files,
+    lib: &Library,
+) -> Result<()> {
+    check_owners(&lib.mods)?;
+    let mut changes = vec![];
+    for f in old
+        .keys()
+        .chain(new.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        if old.get(f) == new.get(f) {
+            continue;
+        }
+        let actual = read(root, f)?;
+        if actual.as_ref().map(|v| digest(v)) != old.get(f).cloned() {
+            return Err(format!("Conflict at mods/{f}. Rescan and review changes."));
+        }
+        if let Some(data) = actual {
+            store(db, &data)?;
+        }
+        if let Some(h) = new.get(f) {
+            blob(db, h)?;
+        }
+        changes.push(Change {
+            file: f.clone(),
+            old: old.get(f).cloned(),
+            new: new.get(f).cloned(),
+        })
+    }
+    let state = serde_json::to_string(lib).map_err(err)?;
+    db.execute(
+        "INSERT INTO recovery VALUES(?1,?2)",
+        params![key, serde_json::to_string(&changes).map_err(err)?],
+    )
+    .map_err(err)?;
+    let res = (|| -> Result<()> {
+        apply_changes(db, root, &changes, false)?;
+        let tx = db.unchecked_transaction().map_err(err)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO managed VALUES(?1,?2)",
+            params![key, state],
+        )
+        .map_err(err)?;
+        tx.execute("DELETE FROM recovery WHERE root=?1", [key])
+            .map_err(err)?;
+        tx.commit().map_err(err)
+    })();
+    if let Err(e) = res {
+        apply_changes(db, root, &changes, true)?;
+        db.execute("DELETE FROM recovery WHERE root=?1", [key])
+            .map_err(err)?;
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Result<Value> {
+    let _guard = LOCK.lock().map_err(err)?;
+    if !root.join("vodka.exe").is_file() {
+        return Err("VODKA folder unavailable.".into());
+    }
+    let root = &root.canonicalize().map_err(err)?;
+    let key = root.to_string_lossy().to_string();
+    let db = open_db(library)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS managed(root TEXT PRIMARY KEY,state TEXT);
+ CREATE TABLE IF NOT EXISTS content(hash TEXT PRIMARY KEY,data BLOB);
+ CREATE TABLE IF NOT EXISTS recovery(root TEXT PRIMARY KEY,changes TEXT);",
+    )
+    .map_err(err)?;
+    let pending: Option<String> = db
+        .query_row("SELECT changes FROM recovery WHERE root=?1", [&key], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(err)?;
+    if let Some(raw) = pending {
+        if action != "recover" {
+            return Err("Interrupted change. Close the runner and choose Recover.".into());
+        }
+        let changes: Vec<Change> = serde_json::from_str(&raw).map_err(err)?;
+        apply_changes(&db, root, &changes, true)?;
+        db.execute("DELETE FROM recovery WHERE root=?1", [&key])
+            .map_err(err)?;
+    }
+    let raw: Option<String> = db
+        .query_row("SELECT state FROM managed WHERE root=?1", [&key], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(err)?;
+    let mut lib: Library = serde_json::from_str(raw.as_deref().unwrap_or("{}")).map_err(err)?;
+    let mut q = db
+        .prepare(
+            "SELECT id,receipt FROM installs WHERE runner=?1 AND complete=1 AND id>?2 ORDER BY id",
+        )
+        .map_err(err)?;
+    let mut rows = q.query(params![key, lib.seen]).map_err(err)?;
+    while let Some(row) = rows.next().map_err(err)? {
+        let n: i64 = row.get(0).map_err(err)?;
+        let text: String = row.get(1).map_err(err)?;
+        let r: Receipt = serde_json::from_str(&text).map_err(err)?;
+        let files: Files = r.files.into_iter().zip(r.hashes).collect();
+        let name = r
+            .source
+            .split(" · ")
+            .next()
+            .unwrap_or("")
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        lib.mods.insert(
+            n.to_string(),
+            Mod {
+                name,
+                source: r.source,
+                files,
+                ..Mod::default()
+            },
+        );
+        lib.seen = n;
+    }
+    drop(rows);
+    drop(q);
+    check_owners(&lib.mods)?;
+    let mut issues: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut actual = Files::new();
+    for (k, m) in &lib.mods {
+        for (p, h) in &m.files {
+            let bytes = read(root, p)?;
+            if let Some(b) = &bytes {
+                let hash = digest(b);
+                if &hash == h {
+                    store(&db, b)?;
+                }
+                actual.insert(p.clone(), hash);
+            }
+            if (m.disabled && bytes.is_some()) || (!m.disabled && actual.get(p) != Some(h)) {
+                issues.entry(k.clone()).or_default().push(format!(
+                    "{} · {p}",
+                    if bytes.is_some() {
+                        "Changed"
+                    } else {
+                        "Missing"
+                    }
+                ))
+            }
+        }
+    }
+    let mut before = deployed(&lib.mods);
+    let mut desired = None;
+    match action {
+        "list" | "recover" => {}
+        "adopt" => {
+            let mut m = Mod {
+                name: id.trim().to_owned(),
+                source: "Local files".into(),
+                ..Mod::default()
+            };
+            if m.name.is_empty() {
+                return Err("Enter a package name.".into());
+            }
+            for f in arg.as_array().ok_or("Select files")? {
+                let f = f.as_str().ok_or("Select files")?;
+                let b = read(root, f)?.ok_or("File missing")?;
+                m.files.insert(f.into(), store(&db, &b)?);
+            }
+            if m.files.is_empty() {
+                return Err("Select at least one file.".into());
+            }
+            lib.mods.insert(
+                format!(
+                    "local-{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_err(err)?
+                        .as_nanos()
+                ),
+                m,
+            );
+            check_owners(&lib.mods)?;
+            before = deployed(&lib.mods);
+        }
+        "undo" => {
+            let (k, m) = lib.undo.take().ok_or("No removal to undo")?;
+            if lib.mods.contains_key(&k) {
+                return Err("Package already exists.".into());
+            }
+            lib.mods.insert(k, m);
+        }
+        "toggle" | "remove" | "sync" | "restore" => {
+            let m = lib.mods.get_mut(id).ok_or("Package not found")?;
+            if action == "sync" || action == "restore" {
+                if m.disabled {
+                    return Err(
+                        "A disabled package has conflicting files. Move them aside first.".into(),
+                    );
+                }
+                for (f, h) in &mut m.files {
+                    if let Some(b) = read(root, f)? {
+                        let hash = store(&db, &b)?;
+                        before.insert(f.clone(), hash.clone());
+                        if action == "sync" {
+                            *h = hash
+                        }
+                    } else if action == "restore" {
+                        before.remove(f);
+                    } else {
+                        return Err("Cannot adopt missing files.".into());
+                    }
+                }
+            } else {
+                if issues.contains_key(id) {
+                    return Err("Review changed or missing files before proceeding.".into());
+                }
+                if action == "toggle" {
+                    m.disabled = !m.disabled
+                } else {
+                    let m = lib.mods.remove(id).unwrap();
+                    let mut after = deployed(&lib.mods);
+                    if !m.disabled {
+                        for (f, h) in &m.files {
+                            if config(f) {
+                                after.insert(f.clone(), h.clone());
+                            }
+                        }
+                    }
+                    desired = Some(after);
+                    lib.undo = Some((id.into(), m));
+                }
+            }
+        }
+        _ => return Err("Unknown package action.".into()),
+    }
+    if action == "undo" {
+        for (f, h) in deployed(&lib.mods) {
+            if config(&f)
+                && !before.contains_key(&f)
+                && read(root, &f)?.map(|b| digest(&b)) == Some(h.clone())
+            {
+                before.insert(f, h);
+            }
+        }
+    }
+    if action != "list"
+        || raw.is_none()
+        || raw.as_deref() != Some(&serde_json::to_string(&lib).map_err(err)?)
+    {
+        deploy(
+            &db,
+            root,
+            &key,
+            before,
+            desired.unwrap_or_else(|| deployed(&lib.mods)),
+            &lib,
+        )?;
+    }
+    Ok(json!({"mods":lib.mods,"issues":issues,"undo":lib.undo.is_some()}))
+}
+#[tauri::command]
+pub async fn manage(
+    runner: PathBuf,
+    library: PathBuf,
+    action: String,
+    id: String,
+    arg: Value,
+) -> Result<Value> {
+    tauri::async_runtime::spawn_blocking(move || run(&runner, &library, &action, &id, arg))
+        .await
+        .map_err(err)?
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
+        let root = tempfile::tempdir().unwrap();
+        let lib = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("vodka.exe"), []).unwrap();
+        fs::create_dir(root.path().join("mods")).unwrap();
+        fs::write(root.path().join("mods/a.dll"), b"old").unwrap();
+        fs::write(root.path().join("mods/a.ini"), b"keep").unwrap();
+        database(lib.path()).unwrap();
+        (root, lib)
+    }
+    #[test]
+    fn lifecycle() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        op("toggle", id, Value::Null).unwrap();
+        assert!(!r.path().join("mods/a.dll").exists());
+        op("toggle", id, Value::Null).unwrap();
+        fs::write(r.path().join("mods/a.dll"), b"edit").unwrap();
+        assert!(op("remove", id, Value::Null).is_err());
+        op("restore", id, Value::Null).unwrap();
+        op("remove", id, Value::Null).unwrap();
+        assert!(r.path().join("mods/a.ini").exists());
+        op("undo", "", Value::Null).unwrap();
+        assert_eq!(fs::read(r.path().join("mods/a.dll")).unwrap(), b"old");
+    }
+}

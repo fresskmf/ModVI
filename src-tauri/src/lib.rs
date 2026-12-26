@@ -183,6 +183,7 @@ pub fn run() {
             install::discard,
             install::install_native,
             install::history,
+            install::manage::manage,
             github::github_preview,
             github::github_release
         ])
