@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.10 — Phase A · Windows packaging
+
+- Build a per-user x64 NSIS installer and standalone executable with SHA-256 checksums.
+- Keep the existing app identity and separate library. Installation, upgrades and uninstall are pending live validation.
+- Application self-updates and automated GitHub releases remain future phases.
+
 ## 0.9.9 — Isolated packages and selective deployment
 
 - Retain original imports in the selected library with a per-version manifest. Copy runtime files into the runner and keep recognized documentation, licenses and source in the library by default.

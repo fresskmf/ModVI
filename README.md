@@ -2,6 +2,21 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
+## Windows preview · 0.9.10 phase A
+
+Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
+
+- **Setup** installs ModVI for the current Windows user, registers it under Installed Apps and offers a desktop shortcut. Use the default application folder. Keep your mod library, runner and game outside it.
+- **Standalone** runs without installation. It still uses Windows app data and your external library. Running it does not make settings portable.
+- **Upgrades** retain the app identifier. Run the newer setup under the same Windows account. Check the existing paths in Settings before changing any mods. If necessary, select your existing library folder, then your runner.
+- **Removal** uses Windows Settings → Apps → Installed apps → ModVI. Leave data removal unchecked to preserve local preferences. Uninstalling the manager does not remove deployed mods or undo third-party setup.
+
+Preview artifacts are unsigned. SHA256SUMS.txt lets you compare downloads against a separately trusted copy of the hashes. The app updater and automatic publication are not included in this phase.
+
+## Build Windows artifacts
+
+After completing the prerequisites below, run `npm.cmd ci` and `npm.cmd run package:windows` with the x64 MSVC Rust toolchain. Tauri may download NSIS tooling on the first build. Find both executables and checksums in `preview/windows/<version>/`. This command does not install or publish the application.
+
 ## Run from source
 
 Install Node.js with npm, Rust with the MSVC toolchain, Visual Studio C++ build tools and WebView2. From the repository root, run these commands in PowerShell.
