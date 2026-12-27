@@ -4,7 +4,7 @@ import {FileText,FolderOpen,PackageCheck,ChevronDown} from "lucide-react";
 
 type Item={kind:string;hash:string;bytes:number;destination:string|null;selectable:boolean};
 export const destination=(path:string)=>(path.startsWith(":plugins/")||path.startsWith(":scripts/"))?path.slice(1):"mods/"+path;
-export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;version?:string;directories?:string[];documents?:string[];evidence?:{name:string;kind:string;origin:string;line:string}[];reason:string;installers:string[];external_only:boolean;plugin:boolean;script?:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
+export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;loader?:string;version?:string;directories?:string[];documents?:string[];evidence?:{name:string;kind:string;origin:string;line:string}[];reason:string;installers:string[];external_only:boolean;plugin:boolean;script?:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
 export type Plan={root:string;prefix:string;extras:string[];omit:string[]};
 type Props={manifest:Manifest;onReview?:(plan:Plan)=>void;dirty?:(changed:boolean)=>void};
 export function Deployment({manifest,onReview,dirty}:Props){
@@ -71,4 +71,11 @@ export function Documents({runner,library,id,manifest,kind}:ModProps&{kind:"read
  <div className="actions">{available.map(([f])=><button key={f} onClick={()=>read(f)}><FileText/>{f}</button>)}</div>
  {error&&<p role="alert">{error}</p>}
  {doc&&<article>{doc.split(/\r?\n/).map((line,n)=>/^#{1,6} /.test(line)?<h3 key={n}>{line.replace(/^#+ /,"")}</h3>:<div key={n}>{line||" "}</div>)}</article>}</div>
+}
+
+export function standaloneAsi(m?:Manifest){
+ const a=m?.analysis;
+ if(!m||!a||m.collection||m.prefix||a.external_only||a.installers.length||Object.keys(m.items).some(k=>/(^|\/)modvi(?:\.toml|-recipe\.json)$/i.test(k)))return "";
+ const paths=Object.values(m.items).map(i=>i.destination).filter(Boolean);
+ return paths.length===1&&/^(?::plugins\/)?[^/]+\.asi$/i.test(paths[0]!)?paths[0]!:"";
 }

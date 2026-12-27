@@ -20,6 +20,14 @@ Managed deployment copies runtime files to their expected locations. Documentati
 
 For packages that offer publisher setup, follow the author’s migration instructions. Check the installer destination and retain its folder for undo. Verify the result in Library. Only choose managed copying when the author supports it. External setup can write outside ModVI’s recovery coverage.
 
+## Import and choose a loader
+
+Drop one archive, folder, ASI, DLL, Lua or Luau file onto the configured app. You can also paste a public GitHub repository, tagged release or release ZIP link in the main window or Add mod. Paste outside other text fields. A single supported release ZIP opens for review automatically. Choose between multiple assets or select individual collection components. Inspection may download the package but installation always awaits approval.
+
+Use Manage VISE → Back to import to check the framework without losing your preview. For a standalone ASI, review Dependencies and select one destination. An author may support ViceHook in mods or VISE in plugins. When documentation clearly supports both, a verified VISE setup with its proxy enabled is preferred. A DLL on disk cannot prove that ViceHook is active. If instructions conflict or are missing, confirm the loader with the author. Check that the destination matches before approving. Changing the loader rebuilds the preview and clears approval.
+
+To switch an installed standalone ASI, close the game and launcher. In Library, open its Overview, check Dependencies, then confirm Move to plugins or Move to mods. The file must be managed, enabled, unmodified and free of staged updates. The new path must be free. The choice carries forward to compatible staged GitHub updates. Saved profiles and prior versions retain their own layouts. Packages with fixed manifests, installers, collections or companion files require their package-specific layout. A successful file check does not confirm in-game behavior.
+
 ## Mixed packages and local updates
 
 A local archive, extracted folder and GitHub release ZIP all use the same deployment planner. Confirm each row in Deployment plan. A loose script paired with a loose ASI normally goes to scripts and plugins respectively. Native DLLs default to mods. Explicit runner folders preserve subpaths. Recognized documentation stays in the library for mixed packages. Check for assets or settings marked Library only before approving.
@@ -48,7 +56,7 @@ Within the selected source folder, a manifest takes priority over modvi-recipe.j
 
 ## Import a standalone Lua or Luau ZIP
 
-Choose Add mod → Choose ZIP, 7Z or RAR and select the archive. A standalone script may be at the root, inside a wrapper or under scripts. Review the destination under scripts and confirm that documentation stays in the library. A package recipe can also specify scripts as its destination.
+Choose Add mod → Choose archive or mod file and select the archive. A standalone script may be at the root, inside a wrapper or under scripts. Review the destination under scripts and confirm that documentation stays in the library. A package recipe can also specify scripts as its destination.
 
 If the same script is already present and matches byte for byte, Track existing script registers it after approval without rewriting the file. ModVI can then disable or uninstall that script. A different unmanaged file at that path blocks the import. Review the existing file in Inventory before making a change.
 

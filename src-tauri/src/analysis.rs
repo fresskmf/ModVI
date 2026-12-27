@@ -35,6 +35,7 @@ struct Recipe {
 #[serde(default)]
 pub struct Analysis {
     pub method: String,
+    pub loader: String,
     pub documents: Vec<String>,
     pub evidence: Vec<serde_json::Value>,
     pub directories: Vec<String>,

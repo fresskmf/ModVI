@@ -565,6 +565,45 @@ pub(super) struct LocalUpdate {
     source: String,
     previous: Files,
 }
+pub(super) fn previous_loader(
+    db: &Connection,
+    root: &Path,
+    manifest: &vault::Manifest,
+) -> Result<Option<String>> {
+    let Some(key) = vault::single_asi(manifest) else {
+        return Ok(None);
+    };
+    if !db.table_exists(None, "managed").map_err(err)? {
+        return Ok(None);
+    }
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT state FROM managed WHERE root=?1",
+            [root.to_string_lossy()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let Some(raw) = raw else { return Ok(None) };
+    let lib: Library = serde_json::from_str(&raw).map_err(err)?;
+    let name = key.strip_prefix(":plugins/").unwrap_or(key);
+    let mut choices = lib
+        .mods
+        .values()
+        .filter(|m| {
+            !m.source.contains(" · ")
+                && !m.manifest.analysis.loader.is_empty()
+                && vault::single_asi(&m.manifest)
+                    .is_some_and(|f| f.rsplit('/').next() == Some(name))
+        })
+        .map(|m| m.manifest.analysis.loader.clone());
+    let first = choices.next();
+    Ok(if choices.next().is_none() {
+        first
+    } else {
+        None
+    })
+}
 pub(super) fn match_update(
     db: &Connection,
     root: &Path,
@@ -854,6 +893,42 @@ fn run_inner(
     let mut before = live;
     let mut desired = None;
     match action {
+        "moveAsi" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing package")?;
+            let old = vault::single_asi(&m.manifest)
+                .ok_or("Only standalone ASIs can switch loaders.")?
+                .to_owned();
+            if issues.contains_key(id)
+                || m.disabled
+                || m.official.is_some()
+                || m.next.is_some()
+                || !m.parked.is_empty()
+                || m.files.len() != 1
+                || arg["from"] != old
+                || arg["hash"] != *m.files.get(&old).ok_or("Missing ASI")?
+            {
+                return Err("Rescan and resolve changes, enable the official build and clear staged updates before moving.".into());
+            }
+            let next = vault::route_asi(
+                &mut m.manifest,
+                arg["to"].as_str().ok_or("Missing destination")?,
+            )?;
+            if next == old {
+                return Err("Already in that folder.".into());
+            }
+            reserve_check(&db, root, std::slice::from_ref(&next))?;
+            validate(root, std::slice::from_ref(&next))?;
+            if native_file(&next)
+                && target(root, &format!("{next}.disabled"))?
+                    .try_exists()
+                    .map_err(err)?
+            {
+                return Err("A disabled copy already exists.".into());
+            }
+            let hash = m.files.remove(&old).ok_or("Missing source file")?;
+            m.files.insert(next, hash);
+            m.native = false;
+        }
         "Update local package" => {
             let pack = local_package.ok_or("Review the ZIP through Add mod first.")?;
             let prev = pack.preview.update.ok_or("Preview expired")?;
@@ -1485,7 +1560,7 @@ fn run_inner(
                 m.beta,
             )?;
             let original = data;
-            let (manifest, data) = vault::plan(
+            let (mut manifest, mut data) = vault::plan(
                 &source,
                 &original,
                 &m.manifest.root,
@@ -1493,6 +1568,7 @@ fn run_inner(
                 &m.manifest.extras,
                 &m.manifest.omit,
             )?;
+            vault::apply_loader(&mut manifest, &mut data, &m.manifest.analysis.loader)?;
             if manifest.analysis.external_only
                 || (changed_layout(&m.manifest, &manifest)
                     && !m.files.keys().all(|f| data.iter().any(|(p, _)| p == f)))
@@ -1714,6 +1790,79 @@ pub async fn manage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn asi_switch_is_reversible_and_rejects_conflicts() {
+        let (r, l) = setup();
+        let state = Pending::default();
+        let inputs = tempfile::tempdir().unwrap();
+        for ext in ["dll", "lua", "luau", "asi"] {
+            let path = inputs.path().join(format!("Example.{ext}"));
+            fs::write(&path, b"example").unwrap();
+            let p = prepare(
+                &state,
+                r.path().into(),
+                l.path().into(),
+                "Example".into(),
+                local(&path).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(p.receipt.files.len(), 1);
+        }
+        let data = local(&inputs.path().join("Example.asi")).unwrap();
+        let plan = || {
+            prepare_with_loader(
+                &state,
+                r.path().into(),
+                l.path().into(),
+                "Example.asi".into(),
+                data.clone(),
+                "",
+                "",
+                &[],
+                &[],
+                "plugins",
+            )
+            .unwrap()
+        };
+        assert_eq!(plan().receipt.files, [":plugins/Example.asi"]);
+        apply(state.0.lock().unwrap().take().unwrap()).unwrap();
+        let op = |action: &str, id: &str, arg| run(r.path(), l.path(), action, id, arg);
+        let listing = op("list", "", Value::Null).unwrap();
+        let newer = prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Example-v2.zip".into(),
+            vec![("Example.asi".into(), b"new".to_vec())],
+        )
+        .unwrap();
+        assert!(newer.update.is_some());
+        assert_eq!(newer.manifest.analysis.loader, "plugins");
+        let id = listing["mods"].as_object().unwrap().keys().next().unwrap();
+        let native = r.path().join("mods/Example.asi");
+        let plugin = r.path().join("plugins/Example.asi");
+        let change = |from: &str, to: &str| {
+            op(
+                "moveAsi",
+                id,
+                json!({"from":from,"to":to,"hash":digest(b"example")}),
+            )
+        };
+        fs::write(&native, b"existing").unwrap();
+        assert!(change(":plugins/Example.asi", "mods").is_err());
+        assert_eq!(fs::read(&native).unwrap(), b"existing");
+        fs::remove_file(&native).unwrap();
+        change(":plugins/Example.asi", "mods").unwrap();
+        assert!(!plugin.exists());
+        assert_eq!(fs::read(&native).unwrap(), b"example");
+        assert!(plan().conflict.is_some());
+        change("Example.asi", "plugins").unwrap();
+        assert!(!native.exists());
+        assert_eq!(fs::read(&plugin).unwrap(), b"example");
+        fs::write(&plugin, b"edited").unwrap();
+        assert!(change(":plugins/Example.asi", "mods").is_err());
+        assert!(!native.exists());
+    }
     fn mixed_cycle(files: Payload) {
         let (r, l) = setup();
         let root = r.path();

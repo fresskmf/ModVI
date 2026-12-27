@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.27 — Faster imports and ASI loader choices
+
+- Inspect dropped files, folders and pasted GitHub links immediately. Keep manual approval for installation.
+- Review dependencies alongside file destinations and return from VISE settings without losing the preview.
+- Import loose ASI, DLL, Lua and Luau files. Choose a loader for a standalone ASI and move it later from Overview.
+- Check for duplicate files, keep selected destinations on compatible GitHub updates and flag conflicting evidence.
+
 ## 0.9.26 — Mixed local and GitHub packages
 
 - Install scripts and companion plugins together. Review each destination and manage the package as a unit.

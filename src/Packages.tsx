@@ -4,7 +4,7 @@ import {openCollection,type Catalog} from "./Collection";
 import {Fragment,useEffect,useState,useRef} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
-import {destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
+import {standaloneAsi,destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
 type Version={manifest?:Manifest;source:string;files:Record<string,string>};
 import {publish,prune} from "./notices";
 import Frameworks from "./Frameworks";
@@ -200,6 +200,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  if(home&&grouped)visible.sort((a,b)=>repoOf(a[1]).localeCompare(repoOf(b[1])));
  const m=model.mods[detail],id=detail;
  const origin=m&&collectionOf(m);
+ const asi=standaloneAsi(m?.manifest);
  const release=checks[id];
  const docProps={runner,library,id,manifest:m?.manifest};
  function status(key:string,mod:Mod){return model.issues[key]?"Review files":mod.disabled?"Disabled":mod.parked.length?"Partial":mod.next?"Update staged":"Deployed"}
@@ -236,6 +237,12 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {tab==="Overview"&&<><h2>Installation</h2>
  {origin&&<aside className="workCard"><h3>{origin.repo}</h3><p>{origin.component.summary}</p><small>Collection {origin.pack_version} · {origin.commit.slice(0,10)}</small><button onClick={()=>openCollection(origin.repo)}>Browse collection</button></aside>}
  <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd>{m.manifest?.analysis?.version&&<><dt>Package version</dt><dd>{m.manifest.analysis.version}</dd></>}<dt>Location</dt><dd>{runner}{origin||m.manifest?.analysis?.directories?.length?"":m.manifest?.analysis?.script?"\\scripts":m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
+ {asi&&Object.keys(m.files).length===1&&m.files[asi]&&<div className="workCard"><h3>ASI destination</h3><code>{destination(asi)}</code>
+ <p>Review Dependencies first. Close the game and launcher. Moving keeps one copy and preserves this mod’s version history.</p>
+ <button disabled={m.disabled||!!m.official||!!m.next||!!model.issues[id]||!!m.parked.length} onClick={()=>{
+   const to=asi.startsWith(":plugins/")?"mods":"plugins";
+   run("moveAsi",id,{from:asi,to,hash:m.files[asi]},"Move "+destination(asi)+" to "+to+"/"+asi.split("/").pop()+"? Close the game and launcher first.")
+ }}>Move to {asi.startsWith(":plugins/")?"mods · ViceHook / native":"plugins · VISE"}</button></div>}
  <Documents {...docProps} kind="readme"/>
  {m.next&&<button onClick={()=>setTab("Versions")}>Review staged update</button>}
  {m.fork&&<button onClick={()=>setTab("Personal builds")}><GitFork/> Linked personal build</button>}

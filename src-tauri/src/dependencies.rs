@@ -36,6 +36,41 @@ pub(crate) fn collect(text: &str, origin: &str, out: &mut Vec<Value>) {
             plain = tail;
         }
         flattened.push_str(plain);
+        let words = flattened
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .collect::<Vec<_>>();
+        if words.contains(&"vise")
+            && words.contains(&"vicehook")
+            && ![
+                "not",
+                "never",
+                "without",
+                "don't",
+                "doesn't",
+                "no",
+                "avoid",
+                "instead",
+                "incompatible",
+            ]
+            .iter()
+            .any(|w| flattened.split_whitespace().any(|v| v == *w))
+            && ([
+                "vise or vicehook",
+                "vicehook or vise",
+                "vise / vicehook",
+                "vicehook / vise",
+                "vicehook/vise",
+                "vise/vicehook",
+            ]
+            .iter()
+            .any(|s| flattened.contains(s))
+                || (words.contains(&"plugins")
+                    && words.contains(&"mods")
+                    && words.contains(&"asi")))
+        {
+            out.push(json!({"origin":origin,"line":line,"kind":"Alternative","name":"ASI loader"}));
+            continue;
+        }
         for clause in flattened
             .split(['.', ';', '!', '?', ','])
             .flat_map(|part| part.split(" but "))
@@ -223,4 +258,17 @@ fn live_evidence_and_guard() {
     .unwrap();
     println!("Evidence {report}");
     assert!(!report["evidence"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn loader_alternatives() {
+    for line in [
+        "Requires ViceHook OR VISE.",
+        "With ViceHook put Mod.asi into mods. With VISE use plugins.",
+    ] {
+        let mut output = vec![];
+        collect(line, "README", &mut output);
+        assert_eq!(output.len(), 1);
+        assert_eq!(output[0]["kind"], "Alternative");
+    }
 }

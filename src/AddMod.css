@@ -14,3 +14,21 @@
 .addmod :disabled{cursor:default}
 .addmod input[type=url]{width:100%;height:42px;padding:10px;border:1px solid #485165;border-radius:8px;background:#10151d}
 .addmod .asset{display:block;text-align:left;overflow-wrap:anywhere}
+
+.addmod{width:min(650px,94vw);max-height:92vh;scrollbar-gutter:stable}
+.addmod.expandedImport{width:min(1080px,95vw)}
+.addmod fieldset[hidden]{display:none}
+.addmod fieldset{grid-template-columns:minmax(0,1fr)}
+.importSource{border-bottom:1px solid var(--line);padding:0 0 14px}
+.importSource code,.asiChoice small{color:var(--muted);display:block}
+.importGrid{display:grid;grid-template-columns:minmax(0,0.86fr) minmax(0,1.14fr);gap:20px;align-items:start}
+.importGrid .dependencyInfo,.importGrid .manifestPanel,.importPlan>aside{margin:0}
+.importPlan,.importChecks,.inlineFramework{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.inlineFramework>button{justify-self:start}
+.asiChoice{margin-top:14px;border-top:1px solid var(--line);padding-top:14px}
+.asiChoice details{margin-top:6px;color:var(--muted)}
+.loaderOptions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.loaderOptions button{display:grid;justify-content:start;text-align:left;height:auto;padding:10px;gap:5px;white-space:normal}
+.loaderOptions button[aria-pressed=true]{border-color:var(--a);background:color-mix(in srgb,var(--a) 12%,#10151d);color:var(--a)}
+.viseInline{justify-content:space-between;color:var(--a)}
+@media(max-width:850px){.importGrid{grid-template-columns:minmax(0,1fr);gap:12px}.addmod{padding:16px}}

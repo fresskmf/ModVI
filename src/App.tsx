@@ -8,7 +8,7 @@ import Packages from "./Packages";
 import SettingsPage from "./SettingsPage";
 import "./Preferences.css";
 import Frameworks from "./Frameworks";
-import AddMod from "./AddMod";
+import AddMod,{githubSource} from "./AddMod";
 import metadata from "../package.json";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -54,11 +54,21 @@ export default function App(){
  setBusy(true);setReport("");
  try{setReport(await invoke<string>("keystone",{doctor}))}catch(e){setReport(String(e))}finally{setBusy(false)}
  }
- const [drop,setDrop]=useState("");
+ const [drop,setDrop]=useState<{path:string}>();
+ useEffect(()=>{
+   function paste(event:ClipboardEvent){
+    if(adding||!runner||!library||document.querySelector("dialog[open]")||(event.target instanceof HTMLElement&&event.target.closest("input,textarea,[contenteditable]")))return;
+    const url=event.clipboardData?.getData("text/plain").trim();
+    if(!url||!githubSource(url))return;
+    event.preventDefault();setRepo(url);setAdding(true)
+   }
+   window.addEventListener("paste",paste);
+   return()=>window.removeEventListener("paste",paste)
+ },[adding,runner,library]);
  useEffect(()=>{if(!isTauri())return;const off=getCurrentWebview().onDragDropEvent(({payload})=>{
  if(payload.type!=="drop")return;
  if(!runner||!library||payload.paths.length!==1){setError("Set up both folders and drop one package at a time.");return}
- setDrop(payload.paths[0]);setAdding(true)
+ setDrop({path:payload.paths[0]});setAdding(true)
  });return()=>{void off.then(fn=>fn())}},[runner,library,adding]); const [revision,bump]=useState(0);
  const key=(e:Entry)=>JSON.stringify([runner,e.path]);
  const marked=(e:Entry)=>stars.includes(key(e));
@@ -131,7 +141,7 @@ export default function App(){
    <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
 
    {inbox.button}<button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {adding&&<AddMod repo={setupRepo} frameworks={()=>{setRepo("");setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
+   {adding&&<AddMod repo={setupRepo} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop(undefined);setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
    {page==="Updates"&&appUpdates.panel} {page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>

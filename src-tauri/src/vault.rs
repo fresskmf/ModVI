@@ -367,3 +367,57 @@ pub fn document(library: &Path, manifest: &Manifest, f: &str) -> Result<String> 
     }
     Ok(String::from_utf8_lossy(&b).into_owned())
 }
+// Only a self-contained ASI may change loader without a new package layout.
+pub fn single_asi(m: &Manifest) -> Option<&str> {
+    if m.collection.is_some()
+        || m.analysis.external_only
+        || !m.analysis.installers.is_empty()
+        || !m.prefix.is_empty()
+        || m.items.keys().any(|k| {
+            matches!(
+                k.rsplit('/').next().unwrap().to_ascii_lowercase().as_str(),
+                "modvi.toml" | "modvi-recipe.json"
+            )
+        })
+    {
+        return None;
+    }
+    let mut keys = m.items.values().filter_map(|i| i.destination.as_deref());
+    let key = keys.next()?;
+    let name = key.strip_prefix(":plugins/").unwrap_or(key);
+    (keys.next().is_none() && !name.contains('/') && name.to_ascii_lowercase().ends_with(".asi"))
+        .then_some(key)
+}
+pub fn route_asi(m: &mut Manifest, loader: &str) -> Result<String> {
+    let key = single_asi(m)
+        .ok_or("Choose a standalone ASI without a fixed package layout.")?
+        .to_owned();
+    let name = key.strip_prefix(":plugins/").unwrap_or(&key);
+    let dest = match loader {
+        "plugins" => format!(":plugins/{name}"),
+        "mods" => name.to_owned(),
+        _ => return Err("Choose mods or plugins.".into()),
+    };
+    analysis::validate_key(&dest)?;
+    for item in m.items.values_mut().filter(|i| i.destination.is_some()) {
+        item.destination = Some(dest.clone());
+    }
+    m.analysis.loader = loader.into();
+    m.analysis.plugin = loader == "plugins";
+    m.analysis.requires_vise = m.analysis.plugin;
+    m.analysis.directories = vec![loader.into()];
+    m.analysis.method = format!("Managed {loader}");
+    m.analysis.reason = format!("Selected ASI destination · {loader}/");
+    Ok(dest)
+}
+pub fn apply_loader(m: &mut Manifest, data: &mut Payload, loader: &str) -> Result<()> {
+    if loader.is_empty() {
+        return Ok(());
+    }
+    if data.len() != 1 {
+        return Err("Package layout changed. Review this version individually.".into());
+    }
+    data[0].0 = route_asi(m, loader)?;
+    m.folder.push_str(&format!("-{loader}"));
+    Ok(())
+}

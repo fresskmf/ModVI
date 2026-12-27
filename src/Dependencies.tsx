@@ -9,7 +9,7 @@ type Status={installed:string;verified:boolean;missing:string[];off:boolean;luau
 const cache=new Map<string,Promise<Docs>>();
 const empty:Docs={sources:[],errors:[],evidence:[]};
 
-export default function Dependencies({source,manifest,runner}:{source:string;manifest?:Manifest;runner:string}){
+export default function Dependencies({source,manifest,runner,chooseLoader,refreshId=0}:{chooseLoader?:(loader:string)=>void;refreshId?:number;source:string;manifest?:Manifest;runner:string}){
  const [repo,tag]=source.split(" · ");
  const link=repo.split("/releases")[0].replace(/\/$/,"");
  const remote=!!tag&&/^https:\/\/github\.com\/[^/]+\/[^/]+$/i.test(link);
@@ -26,7 +26,7 @@ export default function Dependencies({source,manifest,runner}:{source:string;man
      request.then(r=>{if(alive)set(r)}).catch(e=>{cache.delete(key);if(alive)set({...empty,errors:[String(e)]})}).finally(()=>{if(alive)busy(false)});
    }
    return()=>{alive=false};
- },[link,tag,runner,attempt,remote]);
+ },[link,tag,runner,attempt,remote,refreshId]);
  const layout=manifest?.analysis;
  const bundled=layout?.documents||[];
  const items:Evidence[]=[...layout?.evidence||[],...docs.evidence];
@@ -39,7 +39,19 @@ export default function Dependencies({source,manifest,runner}:{source:string;man
  }else if(layout?.requires_vise&&layout.reason.startsWith("Package recipe")){
    require("VISE","Package recipe","requires_vise = true");
  }
- const names=new Set(items.filter(e=>e.kind!=="Review").map(e=>e.name));
+ const alternatives=items.filter(e=>e.kind==="Alternative");
+ const required=(name:string)=>items.some(e=>e.name===name&&e.kind==="Required");
+ const conflict=items.some(e=>["VISE","ViceHook"].includes(e.name)&&e.kind==="Not required")||required("VISE")&&required("ViceHook");
+ const viseReady=status?.verified&&!status.off&&!status.missing.length;
+ let recommendation="";
+ if(!loading&&!conflict){
+   if(viseReady&&(required("VISE")||alternatives.length&&!required("ViceHook")))recommendation="plugins";
+   else if(status?.vice&&!status.verified&&!status.installed&&(required("ViceHook")||alternatives.length&&!required("VISE")))recommendation="mods";
+ }
+ const chooser=!!chooseLoader;
+ const names=new Set(items.filter(e=>e.kind!=="Review"&&e.kind!=="Alternative").map(e=>e.name));
+ if(chooser||alternatives.length){names.add("VISE");names.add("ViceHook")}
+
  if(layout?.plugin) names.add("VISE");
  if(!names.size)names.add("Native mods");
  const sources=[...bundled,...(remote?[tag,...docs.sources]:[])];
@@ -55,11 +67,21 @@ export default function Dependencies({source,manifest,runner}:{source:string;man
    <div className="line"><h3>Dependencies</h3><button disabled={loading} onClick={()=>retry(n=>n+1)}><RefreshCw/> Recheck</button></div>
    <small>{loading?"Reading GitHub documentation…":sources.length?"Reviewed · "+sources.join(" · "):"No supported instructions found. Review the deployment plan."}</small>
    {docs.errors.map(e=><p key={e} className="warn">{e}</p>)}
+   {(chooser||alternatives.length>0)&&<div className="asiChoice">
+    <strong>{alternatives.length&&!conflict?"ASI loader · Choose one":"ASI destination"}</strong>
+    {alternatives.filter((e,i)=>alternatives.findIndex(a=>a.origin===e.origin)===i).map((e,i)=><details key={i}><summary>{e.origin} · Loader instructions</summary><p>{e.line}</p></details>)}
+    {chooser&&<>
+      <p>{conflict?"Conflicting instructions. Review the source before choosing.":recommendation?"Suggested from the author’s instructions and runner files.":"Check the author’s instructions before choosing a folder."}</p>
+      <div className="loaderOptions">{["plugins","mods"].map(dir=><button key={dir} aria-pressed={layout?.loader===dir} onClick={()=>chooseLoader?.(dir)}>
+       <strong>{dir==="plugins"?"VISE":"ViceHook / native"}</strong><small>{dir}/ {recommendation===dir?"· Recommended":""}</small></button>)}</div>
+      <small>VISE can bundle ViceHook.dll. Its presence alone does not confirm a separate loader.</small>
+    </>}
+   </div>}
    {[...names].map(name=>{
      const evidence=items.filter(e=>e.name===name);
      const kinds=new Set(evidence.map(e=>e.kind));
      const declared=evidence.find(e=>e.origin==="modvi.toml"||e.origin==="Package recipe");
-     const decision=declared?.kind||(kinds.size>1?"Conflicting evidence":evidence[0]?.kind)||(loading?"Checking…":name==="VISE"&&layout?.plugin?"Possible · ASI layout":"Undetermined");
+     const decision=declared?.kind||(alternatives.length&&!conflict&&["VISE","ViceHook"].includes(name)?"One of two":null)||(kinds.size>1?"Conflicting evidence":evidence[0]?.kind)||(loading?"Checking…":name==="VISE"&&layout?.plugin?"Possible · ASI layout":"Undetermined");
      const local=installed(name);
      return <div className="dependencyRow" key={name}>
        <div className="line"><strong>{name}</strong><span>{decision}</span></div>

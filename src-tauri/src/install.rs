@@ -132,6 +132,25 @@ pub fn zip_files(input: impl Read + std::io::Seek) -> Result<Payload> {
 }
 fn local(src: &Path) -> Result<Payload> {
     if !src.is_dir() {
+        let name = src
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or("Invalid file name")?;
+        if matches!(
+            name.rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .as_deref(),
+            Some("asi" | "dll" | "lua" | "luau")
+        ) {
+            valid(name)?;
+            let metadata = fs::symlink_metadata(src).map_err(err)?;
+            if linked(&metadata) || !metadata.is_file() || metadata.len() == 0 {
+                return Err("Choose a nonempty regular mod file.".into());
+            }
+            let mut remaining = LIMIT;
+            let bytes = take_file(fs::File::open(src).map_err(err)?, &mut remaining)?;
+            return Ok(vec![(name.into(), bytes)]);
+        }
         if matches!(
             src.extension()
                 .unwrap_or_default()
@@ -312,13 +331,36 @@ fn prepare_plan(
     extras: &[String],
     omit: &[String],
 ) -> Result<Preview> {
+    prepare_with_loader(
+        state, runner, library, source, files, root, prefix, extras, omit, "",
+    )
+}
+fn prepare_with_loader(
+    state: &Pending,
+    runner: PathBuf,
+    library: PathBuf,
+    source: String,
+    files: Payload,
+    root: &str,
+    prefix: &str,
+    extras: &[String],
+    omit: &[String],
+    loader: &str,
+) -> Result<Preview> {
     if let Some(kind) = guided_kind(&files) {
         return Err(format!("guided:{kind}"));
     }
-    let (manifest, data) = vault::plan(&source, &files, root, prefix, extras, omit)?;
+    let (mut manifest, mut data) = vault::plan(&source, &files, root, prefix, extras, omit)?;
+    vault::apply_loader(&mut manifest, &mut data, loader)?;
     let runner = runner.canonicalize().map_err(err)?;
     let library = library.canonicalize().map_err(err)?;
     let db = open_db(&library)?;
+    if loader.is_empty()
+        && !source.contains(" · ")
+        && let Some(previous) = manage::previous_loader(&db, &runner, &manifest)?
+    {
+        vault::apply_loader(&mut manifest, &mut data, &previous)?;
+    }
     let assets = manage::shared_assets(&db, &runner)?;
     let mut shared = vec![];
     let mut kept = vec![];
@@ -423,7 +465,10 @@ pub async fn inspect_local(
         picker.blocking_pick_folder()
     } else {
         picker
-            .add_filter("Archive", &["zip", "7z", "rar"])
+            .add_filter(
+                "Mod package",
+                &["zip", "7z", "rar", "asi", "dll", "lua", "luau"],
+            )
             .blocking_pick_file()
     };
     let Some(choice) = choice else {
@@ -457,7 +502,32 @@ pub fn discard(state: tauri::State<Pending>) {
 
 fn validate_preview(runner: &Path, receipt: &Receipt, kept: &[Existing]) -> Result<()> {
     let mut fresh = vec![];
+    let mut asi_names = HashSet::new();
     for f in &receipt.files {
+        if f.to_ascii_lowercase().ends_with(".asi") {
+            let name = f.strip_prefix(":plugins/").unwrap_or(f);
+            if !name.contains('/') {
+                if !asi_names.insert(name.to_ascii_lowercase()) {
+                    return Err(format!(
+                        "Duplicate ASI destination for {name}. Select only one loader."
+                    ));
+                }
+                let other = if f == name {
+                    format!(":plugins/{name}")
+                } else {
+                    name.to_string()
+                };
+                if target(runner, &other)?.try_exists().map_err(err)?
+                    || target(runner, &format!("{name}.disabled"))?
+                        .try_exists()
+                        .map_err(err)?
+                {
+                    return Err(format!(
+                        "Another copy of {name} exists. Review it in Library or Inventory first."
+                    ));
+                }
+            }
+        }
         if let Some(old) = kept.iter().find(|k| k.path == *f) {
             if manage::read(runner, f)?.as_deref().map(digest) != Some(old.hash.clone()) {
                 return Err(format!("File changed since preview: {f}. Inspect again."));
@@ -876,6 +946,7 @@ pub async fn remap(
     prefix: String,
     extras: Vec<String>,
     omit: Vec<String>,
+    loader: Option<String>,
 ) -> Result<Preview> {
     let (runner, library, source, files) = {
         let pending = state.0.lock().map_err(err)?;
@@ -890,7 +961,16 @@ pub async fn remap(
             pack.original.clone(),
         )
     };
-    prepare_plan(
-        &state, runner, library, source, files, &root, &prefix, &extras, &omit,
+    prepare_with_loader(
+        &state,
+        runner,
+        library,
+        source,
+        files,
+        &root,
+        &prefix,
+        &extras,
+        &omit,
+        loader.as_deref().unwrap_or(""),
     )
 }

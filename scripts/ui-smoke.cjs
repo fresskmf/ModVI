@@ -12,8 +12,17 @@ await p.route('**/*',route=>{
 });
 await p.addInitScript(()=>{
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};window.isTauri=true;
- window.__TAURI_INTERNALS__={transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:"main"},currentWebview:{label:"main"}},invoke:async(cmd,args)=>{
+ window.__TAURI_INTERNALS__={transformCallback:fn=>{window.handlers??=[];return window.handlers.push(fn)},unregisterCallback:()=>{},metadata:{currentWindow:{label:"main"},currentWebview:{label:"main"}},invoke:async(cmd,args)=>{
+ if(cmd==="plugin:event|listen"&&args.event==="tauri://drag-drop")window.sendDrop=window.handlers[args.handler-1];
  if(cmd.startsWith("plugin:"))return 1;
+ if(cmd==="drop_package"){window.dropCount=(window.dropCount||0)+1;cmd="inspect_local"}
+ if(cmd==="github_release")return {tag_name:"v1",assets:[{id:7,size:12,name:"Demo.zip"}]};
+ if(cmd==="dependency_docs")return {sources:["README"],errors:[],evidence:[{name:"ASI loader",kind:"Alternative",origin:"README",line:"Requires ViceHook or VISE."}]};
+ if(cmd==="github_preview"||cmd==="remap"){
+   const key=args.loader==="plugins"?":plugins/Demo.asi":"Demo.asi";
+   return {token:4,runner:"Test VODKA",shared:[],kept:[],receipt:{source:"https://github.com/example/asi · v1 · Demo.zip",files:[key],bytes:12},
+     manifest:{analysis:{loader:args.loader,plugin:args.loader==="plugins",reason:"ASI",installers:[]},root:"",prefix:"",omit:[],extras:[],items:{"Demo.asi":{kind:"Plugin",destination:key,selectable:true}}}};
+ }
  if(cmd==="inspect_local"&&window.mixed)return {token:2,runner:"Test VODKA",shared:[],kept:[],update:{source:"Demo-1.zip",previous:{":scripts/Demo.luau":"hash"}},
    receipt:{source:"Demo-2.zip",files:[":scripts/Demo.luau",":plugins/Input.asi"],bytes:12},
    manifest:{analysis:{directories:["plugins","scripts"],documents:["README.md"],evidence:[{name:"VISE",kind:"Required",origin:"README.md",line:"Requires VISE."}],script:true,plugin:true,requires_vise:true,reason:"Mixed",installers:[]},prefix:"",root:"",items:{
@@ -98,7 +107,7 @@ await nav("Inventory");
 await click("View Frameworks");
 await p.getByRole("heading",{name:"Frameworks",exact:true}).waitFor();
 await click("+ Add mod");
-await click("Choose ZIP, 7Z or RAR");
+await click("Choose archive or mod file");
 const tracking=p.getByRole("button",{name:"Track existing script",exact:true});
 await tracking.waitFor();
 assert(await tracking.isDisabled());
@@ -108,16 +117,44 @@ await p.getByLabel(/I trust this package/).check();
 assert(await tracking.isEnabled());
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await click("+ Add mod");
-await p.evaluate(()=>window.mixed=true);
-await click("Choose ZIP, 7Z or RAR");
+await p.evaluate(()=>{window.mixed=true;window.sendDrop({payload:{paths:["Demo-2.zip"],position:{x:10,y:10}}})});
 const update=p.getByRole("button",{name:"Update local package",exact:true});
 await update.waitFor();
 assert(await update.isDisabled());
+assert.equal(await p.evaluate(()=>window.dropCount),1);
 await p.getByText("Evidence · README.md").waitFor();
 await p.getByText("Runner · Plugin missing").waitFor();
 await p.getByText("Plugin · plugins/Input.asi",{exact:true}).waitFor();
 await p.getByLabel(/I trust this package/).check();
 assert(await update.isEnabled());
+await click("Manage VISE →");
+await click("← Back to import");
+assert(await update.isEnabled());
+assert(await p.locator(".importGrid").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
+await p.evaluate(()=>{
+ const clipboardData=new DataTransfer();
+ clipboardData.setData("text/plain","https://github.com/example/asi/releases/tag/v1");
+ window.dispatchEvent(new ClipboardEvent("paste",{clipboardData,cancelable:true}));
+});
+await p.getByText("ASI loader · Choose one").waitFor();
+for(const width of [800,1220]){
+ await p.setViewportSize({width,height:720});
+ assert(await p.locator("dialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+}
+const recommended=p.locator(".loaderOptions button").filter({hasText:"Recommended"});
+assert((await recommended.innerText()).includes("VISE"));
+const approveAsi=p.getByRole("button",{name:"Install files",exact:true});
+await p.getByLabel(/I trust this package/).check();
+assert(await approveAsi.isDisabled());
+await recommended.click();
+await p.getByText("Plugin · plugins/Demo.asi",{exact:true}).waitFor();
+assert(await approveAsi.isDisabled());
+await p.getByLabel(/I trust this package/).check();
+assert(await approveAsi.isEnabled());
+await p.locator(".loaderOptions button").filter({hasText:"ViceHook"}).click();
+await p.getByText("Plugin · mods/Demo.asi",{exact:true}).waitFor();
+assert(await approveAsi.isDisabled());
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await click("+ Add mod");
 await click("Import from GitHub");
