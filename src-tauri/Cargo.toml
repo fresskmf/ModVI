@@ -1,6 +1,6 @@
 [package]
 name = "modvi"
-version = "0.9.25"
+version = "0.9.26"
 description = "ModVI desktop mod manager"
 authors = ["Chris"]
 edition = "2024"
@@ -18,6 +18,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+toml = "1"
 semver = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

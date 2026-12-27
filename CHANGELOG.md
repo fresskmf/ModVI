@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.26 — Mixed local and GitHub packages
+
+- Install scripts and companion plugins together. Review each destination and manage the package as a unit.
+- Read bundled installation instructions offline, compare dependency evidence with runner files and check for vise-luau.asi.
+- Support optional modvi.toml declarations for versions, dependencies and explicit file mappings.
+- Review matching local ZIP updates and keep the previous version for rollback. Back up the library before upgrading.
+
 ## 0.9.25 — Standalone script ZIP imports
 
 - Import Lua and Luau packages without a DLL or ASI. Review script destinations and keep documentation in the library.

@@ -4,7 +4,7 @@ import {FileText,FolderOpen,PackageCheck,ChevronDown} from "lucide-react";
 
 type Item={kind:string;hash:string;bytes:number;destination:string|null;selectable:boolean};
 export const destination=(path:string)=>(path.startsWith(":plugins/")||path.startsWith(":scripts/"))?path.slice(1):"mods/"+path;
-export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;reason:string;installers:string[];external_only:boolean;plugin:boolean;script?:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
+export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;version?:string;directories?:string[];documents?:string[];evidence?:{name:string;kind:string;origin:string;line:string}[];reason:string;installers:string[];external_only:boolean;plugin:boolean;script?:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
 export type Plan={root:string;prefix:string;extras:string[];omit:string[]};
 type Props={manifest:Manifest;onReview?:(plan:Plan)=>void;dirty?:(changed:boolean)=>void};
 export function Deployment({manifest,onReview,dirty}:Props){
@@ -13,12 +13,14 @@ export function Deployment({manifest,onReview,dirty}:Props){
  const rows=Object.entries(manifest.items);
  const archived=rows.filter(([,f])=>!f.destination).length;
  const [editing,setEdit]=useState(false);
+ const unassigned=rows.filter(([,f])=>!f.destination&&!f.selectable&&["Asset","Settings","Script","Plugin"].includes(f.kind));
  function update(){
  const eligible=rows.filter(([,f])=>f.selectable);
  onReview?.({root,prefix,extras:eligible.filter(([f,v])=>selected.includes(f)&&["Documentation","Source","License"].includes(v.kind)).map(([f])=>f),omit:eligible.filter(([f,v])=>!selected.includes(f)&&!["Documentation","Source","License"].includes(v.kind)).map(([f])=>f)})
  }
  return <div className="manifestPanel">
  <div className="groupHead"><b><PackageCheck/>Deployment plan</b><small>{rows.length-archived} to runner · {archived} library only</small></div>
+ {unassigned.length>0&&<p className="warn">Review library-only files before installing · {unassigned.map(([f])=>f).join(", ")}</p>}
  <div className="mapping">{rows.map(([f,item])=><div key={f}>
  {onReview&&editing&&item.selectable&&<input type="checkbox" aria-label={"Deploy "+f} checked={selected.includes(f)} onChange={e=>{choose(e.target.checked?[...selected,f]:selected.filter(x=>x!==f));dirty?.(true)}}/>}
  <div><code>{f}</code><small>{item.kind} · {item.destination?destination(item.destination):"Library only"}</small></div>
@@ -28,7 +30,7 @@ export function Deployment({manifest,onReview,dirty}:Props){
  <button onClick={()=>setEdit(!editing)}>Customize layout <ChevronDown/></button>
  {editing&&<><p>Select files to deploy. Keep the destination blank unless your loader supports a subfolder.</p>
  <input type="text" aria-label="Package source folder" placeholder="Source folder · automatic" value={root} onChange={e=>{setRoot(e.target.value);dirty?.(true)}}/>
- <input type="text" aria-label="Destination subfolder" placeholder={manifest.analysis?.script?"Subfolder under scripts · optional":manifest.analysis?.plugin?"Subfolder under plugins · optional":"Subfolder under mods · optional"} value={prefix} onChange={e=>{setPrefix(e.target.value);dirty?.(true)}}/>
+ <input type="text" disabled={!!manifest.analysis?.directories?.length} aria-label="Destination subfolder" placeholder={manifest.analysis?.directories?.length?"Package controls each destination":manifest.analysis?.script?"Subfolder under scripts · optional":manifest.analysis?.plugin?"Subfolder under plugins · optional":"Subfolder under mods · optional"} value={prefix} onChange={e=>{setPrefix(e.target.value);dirty?.(true)}}/>
  <button onClick={update}>Rebuild preview</button></>}
  </>}
  </div>

@@ -14,6 +14,12 @@ await p.addInitScript(()=>{
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};window.isTauri=true;
  window.__TAURI_INTERNALS__={transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:"main"},currentWebview:{label:"main"}},invoke:async(cmd,args)=>{
  if(cmd.startsWith("plugin:"))return 1;
+ if(cmd==="inspect_local"&&window.mixed)return {token:2,runner:"Test VODKA",shared:[],kept:[],update:{source:"Demo-1.zip",previous:{":scripts/Demo.luau":"hash"}},
+   receipt:{source:"Demo-2.zip",files:[":scripts/Demo.luau",":plugins/Input.asi"],bytes:12},
+   manifest:{analysis:{directories:["plugins","scripts"],documents:["README.md"],evidence:[{name:"VISE",kind:"Required",origin:"README.md",line:"Requires VISE."}],script:true,plugin:true,requires_vise:true,reason:"Mixed",installers:[]},prefix:"",root:"",items:{
+     "Demo.luau":{kind:"Plugin",destination:":scripts/Demo.luau",selectable:true},
+     "Input.asi":{kind:"Plugin",destination:":plugins/Input.asi",selectable:true}
+   }}};
  if(cmd==="inspect_local")return {token:1,runner:"Test VODKA",shared:[],kept:[{path:":scripts/Demo.luau",current:"",defaults:""}],
    receipt:{source:"Demo.zip",files:[":scripts/Demo.luau"],bytes:12},
    manifest:{analysis:{script:true,plugin:false,requires_vise:true,reason:"Script layout",installers:[]},prefix:"",root:"",items:{
@@ -100,6 +106,18 @@ await p.getByText("Documentation · Library only",{exact:true}).waitFor();
 await p.getByText("scripts/Demo.luau",{exact:true}).waitFor();
 await p.getByLabel(/I trust this package/).check();
 assert(await tracking.isEnabled());
+await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
+await click("+ Add mod");
+await p.evaluate(()=>window.mixed=true);
+await click("Choose ZIP, 7Z or RAR");
+const update=p.getByRole("button",{name:"Update local package",exact:true});
+await update.waitFor();
+assert(await update.isDisabled());
+await p.getByText("Evidence · README.md").waitFor();
+await p.getByText("Runner · Plugin missing").waitFor();
+await p.getByText("Plugin · plugins/Input.asi",{exact:true}).waitFor();
+await p.getByLabel(/I trust this package/).check();
+assert(await update.isEnabled());
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await click("+ Add mod");
 await click("Import from GitHub");

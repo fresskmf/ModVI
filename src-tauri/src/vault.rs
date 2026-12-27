@@ -49,6 +49,9 @@ pub fn category(f: &str) -> &'static str {
                     | "credits"
                     | "authors"
                     | "install"
+                    | "installation"
+                    | "requirements"
+                    | "dependencies"
                     | "contributing"
                     | "history"
             ))
@@ -134,8 +137,13 @@ pub fn plan(
         format!("{root}/")
     };
     let chosen = extras::recipe(files.clone(), root)?;
-    let mut analysis = analysis::inspect(&chosen, source)?;
-    let (native_root, normalized) = if analysis.external_only {
+    let (mut analysis, routes) = routes::inspect(&chosen, source)?;
+    if routes.is_some() && !prefix.is_empty() {
+        return Err("Set destinations in modvi.toml for a routed package.".into());
+    }
+    let (native_root, normalized) = if routes.is_some() {
+        (String::new(), chosen)
+    } else if analysis.external_only {
         (String::new(), vec![])
     } else {
         match analysis::mapped(chosen, &analysis) {
@@ -170,13 +178,42 @@ pub fn plan(
         );
     }
     let mut data = vec![];
+    let mut destinations = HashSet::new();
     for (rel, b) in normalized {
         let original = format!("{sub}{native_root}{rel}");
         let item = manifest
             .items
             .get_mut(&original)
             .ok_or("Unknown source mapping")?;
-        item.kind = category(&rel).into();
+        item.kind = if analysis::script_file(&rel) {
+            "Script"
+        } else if rel
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .eq_ignore_ascii_case("modvi.toml")
+        {
+            "Manifest"
+        } else {
+            category(&rel)
+        }
+        .into();
+        if let Some(map) = &routes {
+            let Some(key) = map.get(&rel) else { continue };
+            item.selectable = true;
+            if omit.contains(&original) {
+                continue;
+            }
+            if !destinations.insert(key.to_lowercase()) {
+                return Err(format!(
+                    "Duplicate destination: {}",
+                    analysis::location(key)
+                ));
+            }
+            item.destination = Some(key.clone());
+            data.push((key.clone(), b));
+            continue;
+        }
         if manifest.analysis.script && archived(&rel) {
             continue;
         }
@@ -202,6 +239,19 @@ pub fn plan(
         item.destination = Some(f.clone());
         data.push((f, b));
     }
+    if routes.is_some() {
+        manifest.analysis.directories = data
+            .iter()
+            .map(|(k, _)| analysis::location(k).split('/').next().unwrap().to_owned())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        manifest.analysis.method = format!("Managed {}", manifest.analysis.directories.join(" + "));
+        manifest.analysis.script = data
+            .iter()
+            .any(|(k, _)| k.starts_with(":scripts/") && analysis::script_file(k));
+        manifest.analysis.plugin = data.iter().any(|(k, _)| k.starts_with(":plugins/"));
+    }
     if manifest.analysis.script && !data.iter().any(|(f, _)| analysis::script_file(f)) {
         return Err("Select at least one Lua or Luau script.".into());
     }
@@ -214,7 +264,16 @@ pub fn plan(
         .unwrap_or("mod")
         .trim_end_matches('/');
     let name = slug(repo.rsplit('/').next().unwrap_or("mod"));
-    let ver = slug(source.split(" · ").nth(1).unwrap_or("local"));
+    let ver = slug(
+        source
+            .split(" · ")
+            .nth(1)
+            .unwrap_or(if manifest.analysis.version.is_empty() {
+                "local"
+            } else {
+                &manifest.analysis.version
+            }),
+    );
     let signature = digest(&serde_json::to_vec(&(source, &manifest)).map_err(err)?);
     manifest.folder = format!(
         "packages/mod-{name}-{}/v-{ver}-{}",

@@ -46,6 +46,11 @@ struct Version {
     source: String,
     files: Files,
 }
+fn changed_layout(previous: &vault::Manifest, next: &vault::Manifest) -> bool {
+    let a = &previous.analysis;
+    let b = &next.analysis;
+    a.script != b.script || a.plugin != b.plugin || a.directories != b.directories
+}
 fn swap_version(m: &mut Mod, mut next: Version) {
     for (f, h) in &m.files {
         if config(f) {
@@ -58,6 +63,12 @@ fn swap_version(m: &mut Mod, mut next: Version) {
         files: m.files.clone(),
     };
     m.history.insert(0, old);
+    if m.name == m.source && !next.source.contains(" · ") {
+        m.name = next.source.clone();
+    }
+    if !native_toggle(&next.files) {
+        m.native = false;
+    }
     m.manifest = next.manifest;
     m.source = next.source;
     m.files = next.files;
@@ -158,6 +169,9 @@ pub(super) fn native_file(f: &str) -> bool {
             f.rsplit('.').next().unwrap_or("").to_lowercase().as_str(),
             "dll" | "asi"
         )
+}
+fn native_toggle(files: &Files) -> bool {
+    files.keys().any(|f| native_file(f)) && !files.keys().any(|f| f.starts_with(':'))
 }
 fn placed(m: &Mod, f: &str) -> Option<String> {
     if m.disabled && !m.native {
@@ -306,6 +320,7 @@ pub(crate) fn install_components(root: &Path, library: &Path, bundles: Vec<Bundl
         "",
         Value::Null,
         Some(bundles),
+        None,
     )
     .map(|_| ())
 }
@@ -542,7 +557,112 @@ fn add_components(
     check_owners(&lib.mods)
 }
 fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Result<Value> {
-    run_inner(root, library, action, id, arg, None)
+    run_inner(root, library, action, id, arg, None, None)
+}
+#[derive(Clone, Serialize)]
+pub(super) struct LocalUpdate {
+    id: String,
+    source: String,
+    previous: Files,
+}
+pub(super) fn match_update(
+    db: &Connection,
+    root: &Path,
+    receipt: &Receipt,
+) -> Result<Option<LocalUpdate>> {
+    if receipt.source.contains(" · ") || !db.table_exists(None, "managed").map_err(err)? {
+        return Ok(None);
+    }
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT state FROM managed WHERE root=?1",
+            [root.to_string_lossy()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let Some(raw) = raw else { return Ok(None) };
+    let lib: Library = serde_json::from_str(&raw).map_err(err)?;
+    let incoming: Files = receipt
+        .files
+        .iter()
+        .cloned()
+        .zip(receipt.hashes.iter().cloned())
+        .collect();
+    let mut matches = lib.mods.iter().filter(|(_, m)| {
+        m.files
+            .keys()
+            .any(|k| incoming.contains_key(k) && vault::category(k) == "Plugin")
+    });
+    let Some((id, m)) = matches.next() else {
+        return Ok(None);
+    };
+    if matches.next().is_some()
+        || m.source.contains(" · ")
+        || m.manifest.folder.is_empty()
+        || m.manifest.collection.is_some()
+        || m.official.is_some()
+        || m.pin
+        || m.disabled
+        || !m.parked.is_empty()
+        || m.files == incoming
+        || !m.files.keys().all(|k| incoming.contains_key(k))
+    {
+        return Ok(None);
+    }
+    for (k, h) in &m.files {
+        if read(root, k)?.map(|b| digest(&b)).as_ref() != Some(h) {
+            return Ok(None);
+        }
+    }
+    if m.files
+        .keys()
+        .any(|k| native_file(k) && target(root, &format!("{k}.disabled")).is_ok_and(|p| p.exists()))
+    {
+        return Ok(None);
+    }
+    let added: Vec<_> = incoming
+        .keys()
+        .filter(|k| !m.files.contains_key(*k))
+        .cloned()
+        .collect();
+    if validate_preview(
+        root,
+        &Receipt {
+            files: added.clone(),
+            ..receipt.clone()
+        },
+        &[],
+    )
+    .and_then(|_| reserve_check(db, root, &added))
+    .is_err()
+    {
+        return Ok(None);
+    }
+    Ok(Some(LocalUpdate {
+        id: id.clone(),
+        source: m.source.clone(),
+        previous: m.files.clone(),
+    }))
+}
+pub(super) fn update_local(pack: Package) -> Result<()> {
+    let id = pack
+        .preview
+        .update
+        .as_ref()
+        .ok_or("Missing previous version")?
+        .id
+        .clone();
+    run_inner(
+        &pack.preview.runner.clone(),
+        &pack.library.clone(),
+        "Update local package",
+        &id,
+        Value::Null,
+        None,
+        Some(pack),
+    )
+    .map(|_| ())
 }
 fn run_inner(
     root: &Path,
@@ -551,6 +671,7 @@ fn run_inner(
     id: &str,
     arg: Value,
     bundles: Option<Vec<Bundle>>,
+    local_package: Option<Package>,
 ) -> Result<Value> {
     let _guard = LOCK.lock().map_err(err)?;
     if crate::runner_name(root).is_none() {
@@ -733,6 +854,57 @@ fn run_inner(
     let mut before = live;
     let mut desired = None;
     match action {
+        "Update local package" => {
+            let pack = local_package.ok_or("Review the ZIP through Add mod first.")?;
+            let prev = pack.preview.update.ok_or("Preview expired")?;
+            let receipt = pack.preview.receipt;
+            let m = lib.mods.get_mut(id).ok_or("No matching package")?;
+            if issues.contains_key(id)
+                || m.source != prev.source
+                || m.files != prev.previous
+                || m.pin
+                || m.disabled
+                || m.official.is_some()
+                || !m.parked.is_empty()
+                || m.manifest.collection.is_some()
+                || !pack.preview.shared.is_empty()
+            {
+                return Err("The package changed. Review the files again.".into());
+            }
+            let added: Vec<_> = receipt
+                .files
+                .iter()
+                .filter(|k| !m.files.contains_key(*k))
+                .cloned()
+                .collect();
+            validate_preview(
+                root,
+                &Receipt {
+                    files: added.clone(),
+                    ..receipt.clone()
+                },
+                &[],
+            )?;
+            reserve_check(&db, root, &added)?;
+            let mut files = Files::new();
+            for (f, b) in pack.data {
+                files.insert(f, store(&db, &b)?);
+            }
+            vault::save(
+                library,
+                &receipt.source,
+                &pack.preview.manifest,
+                &pack.original,
+            )?;
+            swap_version(
+                m,
+                Version {
+                    manifest: pack.preview.manifest,
+                    source: receipt.source,
+                    files,
+                },
+            );
+        }
         "Install collection" => {
             if !issues.is_empty() {
                 return Err("Resolve managed changes first.".into());
@@ -1077,7 +1249,7 @@ fn run_inner(
                             return Err("Duplicate package in profile.".into());
                         }
                         m.disabled = v["disabled"].as_bool().ok_or("Invalid deployment state")?;
-                        m.native = original && m.files.keys().any(|f| native_file(f));
+                        m.native = original && native_toggle(&m.files);
                     }
                 }
             }
@@ -1105,7 +1277,7 @@ fn run_inner(
             for (k, m) in &lib.mods {
                 snap.entry(k.clone()).or_insert_with(|| {
                     let mut off = m.clone();
-                    off.native = original && off.files.keys().any(|f| native_file(f));
+                    off.native = original && native_toggle(&off.files);
                     off.parked.clear();
                     off.disabled = true;
                     off
@@ -1322,10 +1494,10 @@ fn run_inner(
                 &m.manifest.omit,
             )?;
             if manifest.analysis.external_only
-                || manifest.analysis.script != m.manifest.analysis.script
-                || manifest.analysis.plugin != m.manifest.analysis.plugin
+                || (changed_layout(&m.manifest, &manifest)
+                    && !m.files.keys().all(|f| data.iter().any(|(p, _)| p == f)))
             {
-                return Err("Installation method changed. Review through Add mod.".into());
+                return Err("Installation method changed and old destinations are missing. Review through Add mod.".into());
             }
             vault::save(library, &source, &manifest, &original)?;
             let mut files = Files::new();
@@ -1352,7 +1524,10 @@ fn run_inner(
                     next.source.split(" · ").nth(1).unwrap_or_default(),
                 );
                 if matches!(state, "current" | "older")
-                    || (ids.len() > 1 && (state != "newer" || m.compatibility == "Incompatible"))
+                    || (ids.len() > 1
+                        && (state != "newer"
+                            || m.compatibility == "Incompatible"
+                            || changed_layout(&m.manifest, &next.manifest)))
                 {
                     return Err("Review this staged version individually or discard it.".into());
                 }
@@ -1387,7 +1562,7 @@ fn run_inner(
             if m.files.is_empty() {
                 return Err("Select at least one file.".into());
             }
-            m.native = original && m.files.keys().any(|f| native_file(f));
+            m.native = original && native_toggle(&m.files);
             if m.native && m.parked.len() == m.files.keys().filter(|f| native_file(f)).count() {
                 m.disabled = true;
                 m.parked.clear()
@@ -1453,7 +1628,7 @@ fn run_inner(
                     }
                 }
                 if action == "sync" && original {
-                    m.native = m.files.keys().any(|f| native_file(f));
+                    m.native = native_toggle(&m.files);
                     m.disabled = m.native
                         && m.files
                             .keys()
@@ -1466,7 +1641,7 @@ fn run_inner(
                     return Err("Review changed or missing files before proceeding.".into());
                 }
                 if action == "toggle" {
-                    m.native = original && m.files.keys().any(|f| native_file(f));
+                    m.native = original && native_toggle(&m.files);
                     m.parked.clear();
                     m.disabled = !m.disabled
                 } else {
@@ -1539,6 +1714,112 @@ pub async fn manage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn mixed_cycle(files: Payload) {
+        let (r, l) = setup();
+        let root = r.path();
+        let library = l.path();
+        let state = Pending::default();
+        let preview = |files: Payload| {
+            prepare(
+                &state,
+                root.into(),
+                library.into(),
+                "Release.zip".into(),
+                files,
+            )
+            .unwrap()
+        };
+        let submit = || apply(state.0.lock().unwrap().take().unwrap());
+        let op = |action: &str, id: &str, arg| run(root, library, action, id, arg).unwrap();
+        let p = preview(files.clone());
+        assert_eq!(p.receipt.files.len(), 2);
+        let script = p
+            .receipt
+            .files
+            .iter()
+            .find(|k| k.starts_with(":scripts/"))
+            .unwrap();
+        let plugin = p
+            .receipt
+            .files
+            .iter()
+            .find(|k| k.starts_with(":plugins/"))
+            .unwrap();
+        let s = target(root, script).unwrap();
+        let b = target(root, plugin).unwrap();
+        assert!(
+            p.manifest
+                .analysis
+                .evidence
+                .iter()
+                .any(|e| e["name"] == "VISE" && e["kind"] == "Required")
+        );
+        assert!(p.manifest.items["README.md"].destination.is_none());
+        let (remote, data) = vault::plan(
+            "https://github.com/example/demo · v1.2 · Release.zip",
+            &files,
+            "",
+            "",
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(remote.analysis.evidence, p.manifest.analysis.evidence);
+        assert_eq!(
+            data.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>(),
+            p.receipt.files
+        );
+        fs::create_dir_all(b.parent().unwrap()).unwrap();
+        fs::write(&b, b"unrelated").unwrap();
+        assert!(submit().is_err());
+        assert!(!s.exists());
+        assert_eq!(fs::read(&b).unwrap(), b"unrelated");
+        fs::remove_file(&b).unwrap();
+        let old = vec![(
+            s.file_name().unwrap().to_str().unwrap().to_string(),
+            b"previous script".to_vec(),
+        )];
+        preview(old);
+        submit().unwrap();
+        let snapshot = op("list", "", Value::Null);
+        let id = snapshot["mods"].as_object().unwrap().keys().next().unwrap();
+        assert!(preview(files.clone()).update.is_some());
+        fs::write(&s, b"edits").unwrap();
+        assert!(submit().is_err());
+        assert!(!b.exists());
+        fs::write(&s, b"previous script").unwrap();
+        assert!(preview(files.clone()).update.is_some());
+        submit().unwrap();
+        for (k, bytes) in &data {
+            assert_eq!(&fs::read(target(root, k).unwrap()).unwrap(), bytes)
+        }
+        op("toggle", id, Value::Null);
+        assert!(!b.exists() && !s.exists());
+        op("toggle", id, Value::Null);
+        assert!(b.exists() && s.exists());
+        op("rollback", id, json!(0));
+        assert_eq!(fs::read(&s).unwrap(), b"previous script");
+        assert!(!b.exists());
+        op("rollback", id, json!(0));
+        op("remove", id, Value::Null);
+        assert!(!b.exists() && !s.exists());
+        assert!(preview(files).conflict.is_none());
+        submit().unwrap();
+        assert!(b.exists() && s.exists());
+    }
+    #[test]
+    fn local_and_remote_hybrid_lifecycle() {
+        mixed_cycle(vec![
+            ("Demo.luau".into(), vec![1]),
+            ("Helper.asi".into(), vec![2]),
+            ("README.md".into(), b"Requires VISE.".to_vec()),
+        ]);
+    }
+    #[test]
+    #[ignore = "Set MODVI_MIXED_ZIP to a ZIP with one script, one plugin and a README requiring VISE"]
+    fn local_mixed_archive() {
+        mixed_cycle(local(Path::new(&std::env::var_os("MODVI_MIXED_ZIP").unwrap())).unwrap());
+    }
     fn setup() -> (tempfile::TempDir, tempfile::TempDir) {
         let root = tempfile::tempdir().unwrap();
         let lib = tempfile::tempdir().unwrap();

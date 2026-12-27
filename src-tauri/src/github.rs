@@ -577,7 +577,7 @@ pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
         .filter(|name| !claims.contains_key(&format!("plugins/{name}").to_lowercase()))
         .collect();
     Ok(
-        serde_json::json!({"installed":installed,"verified":verified,"fingerprint":fingerprint,"missing":missing,"total":crate::install::extras::required().len(),"dependents":dependents,"vice":runner.join("ViceHook.dll").is_file(),"off":runner.join("xinput1_4.dll.off").exists()||runner.join("xinput1_4.dll.disabled").exists()}),
+        serde_json::json!({"installed":installed,"verified":verified,"fingerprint":fingerprint,"missing":missing,"total":crate::install::extras::required().len(),"dependents":dependents,"luau":runner.join("plugins/vise-luau.asi").is_file(),"vice":runner.join("ViceHook.dll").is_file(),"off":runner.join("xinput1_4.dll.off").exists()||runner.join("xinput1_4.dll.disabled").exists()}),
     )
 }
 fn stage_vise(base: &std::path::Path, files: Payload) -> Result<PathBuf> {

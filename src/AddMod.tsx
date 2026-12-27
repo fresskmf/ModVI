@@ -8,7 +8,7 @@ import Collection,{type Catalog} from "./Collection";
 import Frameworks from "./Frameworks";
 
 type Receipt = {source:string; files:string[]; bytes:number};
-type Preview = {conflict?:string;manifest:Manifest;shared:string[];kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
+type Preview = {update?:{source:string;previous:Record<string,string>};conflict?:string;manifest:Manifest;shared:string[];kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
 type Props = {repo:string;frameworks:()=>void;drop:string;runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
 type Asset={id:number;name:string;size:number;digest:string|null};
@@ -117,7 +117,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code>
  <Dependencies source={preview.receipt.source} manifest={preview.manifest} runner={runner}/>
  {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{analysis.reason}</p>
- {!analysis.external_only&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.script?"scripts":analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
+ {!analysis.external_only&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.directories?.length?analysis.directories.join(" + "):analysis.script?"scripts":analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
  {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
  {analysis.installers.length>0&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
  {analysis.plugin&&<p>Check release notes for obsolete files from earlier versions. Untracked files are never deleted automatically.</p>}
@@ -126,11 +126,11 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package and closed the runner and game.</label>
  <div className="line"><button onClick={back}>Cancel</button><button disabled={!approved} onClick={()=>stage(false)}>Open extracted folder</button>
  <button className="primary" disabled={!approved} onClick={()=>stage(true)}>Run setup…</button></div></>:<>{preview.conflict&&<p role="alert">{preview.conflict} Review the layout below or cancel. Files will not be overwritten.</p>}<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>{dirty&&<p role="alert">Rebuild your preview before installing.</p>}
- {preview.shared.map(f=><code key={f}>Share identical asset · {f}</code>)}{matched.length>0&&!preview.conflict&&<aside><h3>Matching scripts already installed</h3>{matched.map(k=><code key={k.path}>{destination(k.path)}</code>)}<p>These files match the package exactly. Tracking leaves them in place and lets ModVI disable or uninstall them later.</p></aside>}
+ {preview.shared.map(f=><code key={f}>Share identical asset · {f}</code>)}{preview.update&&<aside><h3>Update local package</h3><p>Replaces managed files from {preview.update.source}. Confirm this is the same mod. Settings and the previous version are retained for rollback.</p>{Object.keys(preview.update.previous).map(f=><code key={f}>{destination(f)}</code>)}</aside>}{!preview.update&&matched.length>0&&!preview.conflict&&<aside><h3>Matching scripts already installed</h3>{matched.map(k=><code key={k.path}>{destination(k.path)}</code>)}<p>These files match the package exactly. Tracking leaves them in place and lets ModVI disable or uninstall them later.</p></aside>}
  {preview.kept.filter(k=>!preview.shared.includes(k.path)&&!matched.includes(k)).map(k=><details key={k.path} open><summary>Keep existing · {k.path}</summary><small>Current and bundled text · first 16 KiB each. Cancel to edit before installing.</small><div className="compare">{[k.current,k.defaults].map((t,i)=><div key={i}><b>{i?"New defaults":"Your settings"}</b><pre>{t.split("\n").map((line,j)=><span key={j} style={{display:"block",background:line!==[k.defaults,k.current][i].split("\n")[j]?"#514426":""}}>{line||" "}</span>)}</pre></div>)}</div></details>)}
- <p><ShieldAlert/> Mods and bundled helpers can run code when loaded. Compatibility and dependencies are unverified. No existing files will be replaced.</p>
+ <p><ShieldAlert/> Mods and bundled helpers can run code when loaded. Compatibility and dependencies are unverified. {preview.update?"Only the listed managed package will be updated.":"No existing files will be replaced."}</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed the runner and the game.</label>
- <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved||dirty||!!preview.conflict} onClick={install}>{trackingOnly?matched.length===1?"Track existing script":"Track existing scripts":matched.length?"Install and track":"Install files"}</button></div></>}</>:
+ <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved||dirty||!!preview.conflict} onClick={install}>{preview.update?"Update local package":trackingOnly?matched.length===1?"Track existing script":"Track existing scripts":matched.length?"Install and track":"Install files"}</button></div></>}</>:
  guided?<><h3>VISE</h3><Frameworks runner={runner} manage={frameworks}/><button onClick={back}>Back</button></>:
  github?<><h3>{direct?"Import from URL":"Import from GitHub"}</h3>
  <p>{direct?"Paste a public GitHub release asset URL ending in .zip.":"Paste a public repository URL or a release tag page."}</p>

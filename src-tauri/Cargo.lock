@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "modvi"
-version = "0.9.25"
+version = "0.9.26"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify",
@@ -1944,6 +1944,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
  "tempfile",
+ "toml",
  "walkdir",
  "zip 4.6.1",
 ]

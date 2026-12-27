@@ -4,7 +4,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.25
+## Windows preview · 0.9.26
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -41,7 +41,7 @@ To remove VISE separately, close the game and launcher, back up the runner, then
 
 ## Dependencies and VISE
 
-The Dependencies tab and install previews read the README and release notes from the package’s exact GitHub tag when available. English text matching looks for VISE, ViceHook and native mod loading. It displays excerpts and additional requirements for review. It does not infer that an absent mention means a dependency is unnecessary. GitHub failures, ambiguous phrasing, untagged sources and custom loaders may require manual review. Documentation is treated as text and cannot launch an installer.
+Local and GitHub packages share a deployment planner. Review [mixed packages, local updates and optional modvi.toml mappings](GUIDE.md#mixed-packages-and-local-updates). Bundled README and installation instructions provide dependency hints offline. The Dependencies tab and install previews also read the README and release notes from the package’s exact GitHub tag when available. English text matching looks for VISE, ViceHook and native mod loading. It displays excerpts and additional requirements for review. It does not infer that an absent mention means a dependency is unnecessary. GitHub failures, ambiguous phrasing, untagged sources and custom loaders may require manual review. Documentation is treated as text and cannot launch an installer.
 
 In Frameworks, Recheck scans the selected runner. Installed VISE versions come from vise-bundle.json and core hashes from the local installation manifest. Compare with latest checks against the publisher bundle. When a version is present or local files conflict, duplicate setup is blocked. A failed attempt with no installed files can be retried. Close the game and launcher before setup. The installer uses the publisher’s noninteractive mode without the optional trainer. Check output and exit status before retrying. A verified install does not prove gameplay compatibility.
 

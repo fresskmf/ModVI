@@ -35,6 +35,10 @@ struct Recipe {
 #[serde(default)]
 pub struct Analysis {
     pub method: String,
+    pub documents: Vec<String>,
+    pub evidence: Vec<serde_json::Value>,
+    pub directories: Vec<String>,
+    pub version: String,
     pub payload: String,
     pub installers: Vec<String>,
     pub requires_vise: bool,
@@ -44,7 +48,7 @@ pub struct Analysis {
     pub external_only: bool,
 }
 
-fn is_setup(path: &str) -> bool {
+pub(super) fn is_setup(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
     name.ends_with(".exe")
         && (name.starts_with("setup")

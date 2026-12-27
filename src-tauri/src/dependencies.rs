@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::{Value, json};
-fn collect(text: &str, origin: &str, out: &mut Vec<Value>) {
+pub(crate) fn collect(text: &str, origin: &str, out: &mut Vec<Value>) {
     let mut requirements = false;
     for raw in text.lines().take(5000) {
         if out.len() >= 36 {

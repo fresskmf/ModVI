@@ -6,6 +6,8 @@ pub mod assisted;
 pub mod extras;
 #[path = "manage.rs"]
 pub mod manage;
+#[path = "routes.rs"]
+mod routes;
 #[path = "snapshot.rs"]
 pub mod snapshot;
 #[path = "vault.rs"]
@@ -37,6 +39,7 @@ pub struct Receipt {
 }
 #[derive(Serialize)]
 pub struct Preview {
+    update: Option<manage::LocalUpdate>,
     manifest: vault::Manifest,
     shared: Vec<String>,
     conflict: Option<String>,
@@ -336,7 +339,7 @@ fn prepare_plan(
             });
             continue;
         }
-        if manifest.analysis.script
+        if f.starts_with(":scripts/")
             && analysis::script_file(f)
             && let Some(previous) = manage::read(&runner, f)?
             && previous == *bytes
@@ -371,8 +374,15 @@ fn prepare_plan(
     let conflict = validate_preview(&runner, &receipt, &kept)
         .and_then(|_| manage::reserve_check(&db, &runner, &exclusive))
         .err();
+    let update = if conflict.is_some() && shared.is_empty() && !manifest.analysis.external_only {
+        manage::match_update(&db, &runner, &receipt)?
+    } else {
+        None
+    };
+    let conflict = if update.is_some() { None } else { conflict };
     let token = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let preview = Preview {
+        update: update.clone(),
         manifest: manifest.clone(),
         shared: shared.clone(),
         conflict: conflict.clone(),
@@ -388,6 +398,7 @@ fn prepare_plan(
         data,
     });
     Ok(Preview {
+        update,
         manifest,
         shared,
         conflict,
@@ -465,6 +476,9 @@ fn validate_preview(runner: &Path, receipt: &Receipt, kept: &[Existing]) -> Resu
     validate(runner, &fresh)
 }
 fn apply(pack: Package) -> Result<()> {
+    if pack.preview.update.is_some() {
+        return manage::update_local(pack);
+    }
     let _guard = manage::LOCK.lock().map_err(err)?;
     if pack.preview.manifest.analysis.external_only {
         return Err("This package requires its installer.".into());
