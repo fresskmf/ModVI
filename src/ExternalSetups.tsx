@@ -26,6 +26,7 @@ export default function ExternalSetups({library,runner,revision,updates,refreshI
  useEffect(()=>{
    let alive=true;
    show({});
+   if(!refreshId&&localStorage.getItem("modvi.modChecks")==="off")return;
    const checked=new Set<string>();
    for(const row of rows){
      const url=repo(row);

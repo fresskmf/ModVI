@@ -23,6 +23,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
  return()=>{live=false}},[runner,refreshId])
  useEffect(()=>{
    if(compact||!status)return;
+   if(!refreshId&&!attempt&&localStorage.getItem("modvi.modChecks")==="off"){version("Recheck for releases");return}
    let live=true;
    offer(false);version("Checking release…");
    checkRelease("https://github.com/letilav0/VISE",verifiedVersion||"",false,!!(refreshId||attempt))

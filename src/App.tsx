@@ -2,7 +2,8 @@ import { useAppUpdates } from "./AppUpdates";
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import LogicalInventory from "./LogicalInventory";
 import Packages from "./Packages";
-import Backups from "./Backups";
+import SettingsPage from "./SettingsPage";
+import "./Preferences.css";
 import Frameworks from "./Frameworks";
 import AddMod from "./AddMod";
 import metadata from "../package.json";
@@ -32,7 +33,7 @@ export default function App(){
  const [runner,setRunner]=useState(pref("runner")), [library,setLibrary]=useState(pref("library"));
  const [entries,setEntries]=useState<Entry[]>([]), [error,setError]=useState(""), [busy,setBusy]=useState(false);
  const [view,setView]=useState(pref("view")||"List"), [compact,setCompact]=useState(pref("compact")==="true");
- const [page,setPage]=useState("Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
+ const [page,setPage]=useState(()=>runner||library||pref("setupSeen")||!isTauri()?"Library":"Setup"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
  const [setupRepo,setRepo]=useState("");
  useEffect(()=>{
@@ -62,19 +63,23 @@ export default function App(){
  const all=demo?samples:entries;
  const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path,owner(e)].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
- const navigate=(p:string)=>{if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
+ const navigate=(p:string)=>{if(page==="Setup"&&p!=="Setup")save("setupSeen","yes");if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
  useEffect(()=>{
    let active=true;
    setEntries([]);setError("");setBusy(!!runner);
    if(runner)invoke<Entry[]>("inventory",{runner,library:library||null}).then(r=>{if(active)setEntries(r)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setBusy(false)});
    return ()=>{active=false};
  },[runner,library]);
+ function connect(isLib:boolean,path:string){
+   save(isLib?"library":"runner",path);
+   if(isLib)setLibrary(path);else setRunner(path);
+ }
  async function choose(isLib:boolean){
    if(!isTauri()){setError("Folder selection is available in the ModVI desktop app.");return}
    setBusy(true);setError("");
    try{
     const path=await invoke<string|null>("choose_folder",{library:isLib});
-    if(path){save(isLib?"library":"runner",path);if(isLib)setLibrary(path);else{setRunner(path);navigate("Library")}}
+    if(path)connect(isLib,path)
    }catch(e){setError(String(e))}finally{setBusy(false)}
  }
  async function refresh(){bump(v=>v+1);
@@ -105,7 +110,7 @@ export default function App(){
    {nav("Settings",<Settings/>)}<small>{metadata.version.replace("+",".")}</small></nav>
    <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":""}</small>
 
-   <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
+   <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod repo={setupRepo} frameworks={()=>{setRepo("");setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
    {page==="Updates"&&appUpdates.panel} {page==="Frameworks"?<section className="packages frameworksPage">
@@ -127,16 +132,7 @@ export default function App(){
     </div>
     {report&&<pre className="frameworkReport">{report}</pre>}
    </aside>
-   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
- <label className="pref"><input type="checkbox" defaultChecked={pref("art")!=="off"} onChange={e=>save("art",e.target.checked?"on":"off")}/>Load public GitHub artwork</label>
- <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect a runner without creating a library.</p>
- {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"Runner installation"}</h2>
-   <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select a folder containing vodka.exe, vodka-continued.exe or larp-launcher.exe. Continued and LARP support is experimental. Verify the native mods layout first. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
-   <code>{(isLib?library:runner)||"No folder selected"}</code>
-   <div className="line"><button disabled={busy} onClick={()=>choose(isLib)}><FolderOpen/> Choose folder</button>
-   {(isLib?library:runner)&&<button disabled={busy} onClick={()=>{save(isLib?"library":"runner","");if(isLib)setLibrary("");else setRunner("")}}>Disconnect</button>}</div></aside>)}
-   <Backups library={library} activate={path=>{save("library",path);setLibrary(path);navigate("Changes")}}/>
-   <button onClick={()=>navigate("Library")}><ArrowLeft/> Return to library</button></section>:full&&item? <section className="detail">{panel}</section>:<>
+   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={connect} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
    <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
    <div className="tools">{page==="Inventory"&&runner&&library&&<div className="switch">{["Physical","By mod"].map((v,j)=><button key={v} aria-pressed={logical===!!j} onClick={()=>{group(!!j);save("inventoryMode",j?"logical":"physical")}}>{v}</button>)}</div>}{page==="Inventory"&&!grouped&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}

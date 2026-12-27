@@ -12,6 +12,13 @@ fn runner_name(path: &Path) -> Option<&'static str> {
     .map(|(_, name)| name)
 }
 #[tauri::command]
+fn discover_vodka(app: tauri::AppHandle) -> Option<PathBuf> {
+    use tauri::Manager;
+    let root = app.path().local_data_dir().ok()?.join("VODKA");
+    (runner_name(&root) == Some("VODKA")).then_some(root)
+}
+
+#[tauri::command]
 fn runner_label(runner: PathBuf) -> Option<&'static str> {
     runner_name(&runner)
 }
@@ -388,6 +395,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             choose_folder,
+            discover_vodka,
             inventory,
             open_inventory_folder,
             install::inspect_local,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.19 — Setup and settings
+
+- Discover a local VODKA installation, connect a library and review existing mods and frameworks during setup.
+- Manage appearance, folders, backups and automatic checks from Settings. Existing connections are preserved.
+
 ## 0.9.18 — Framework ownership and cleanup
 
 - Identify VISE components in Inventory using the install manifest and hashes. Review changed files and jump to Frameworks.

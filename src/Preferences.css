@@ -1,0 +1,11 @@
+.settingsLayout,.prefGrid{display:grid;grid-template-columns:205px minmax(0,1fr);gap:18px;align-items:start}
+.prefGrid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;margin:20px 0}
+.settingLinks{display:grid;gap:5px}
+.settingLinks button{justify-content:start;text-align:left;background:transparent;color:var(--muted)}
+.settingLinks button[aria-pressed=true]{background:color-mix(in srgb,var(--a) 12%,transparent);color:var(--a)}
+.preferences .workCard{margin:0 0 14px;display:grid;gap:14px;align-content:start;min-width:0}
+.preferences .workCard p{margin:0;color:var(--muted)}
+.preferences .workCard code{background:#10141c;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.preferences .settingToggle{cursor:pointer;padding:10px 0;border-bottom:1px solid var(--line)}
+.settingToggle input{width:18px;height:18px;accent-color:var(--a)}
+@media(max-width:930px){.settingsLayout,.prefGrid{grid-template-columns:minmax(0,1fr)}.settingLinks{display:flex;flex-wrap:wrap}}

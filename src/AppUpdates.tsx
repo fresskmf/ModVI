@@ -80,5 +80,7 @@ export function useAppUpdates() {
       </div>
     </aside>
   </section>;
-  return { panel, pending };
+  return { panel, pending, auto, schedule:(value:boolean)=>{
+    localStorage.setItem("modvi.auto",value?"on":"off");setAuto(value);
+  }};
 }
