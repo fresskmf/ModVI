@@ -1,8 +1,10 @@
 # ModVI
 
+[Windows user guide](GUIDE.md) · Also available offline in Help.
+
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.19
+## Windows preview · 0.9.20
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 

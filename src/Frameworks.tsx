@@ -1,3 +1,4 @@
+import {publish} from "./notices";
 import {checkRelease,labelFor} from "./releaseChecks";
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
@@ -30,6 +31,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
      .then(r=>{
        if(!live)return;
        const bundle=r.assets.filter(a=>/^VISE-Runner-Bundle-[\w.-]+-windows-x64\.zip$/.test(a.name));
+       publish(runner,"framework",verifiedVersion&&bundle.length===1&&r.relation==="newer"?[{id:r.tag_name,page:"Frameworks",title:"VISE "+r.tag_name+" available"}]:[]);
        offer(bundle.length===1&&r.relation==="newer");
        version(bundle.length!==1?"Review official bundle · "+r.tag_name:
          verifiedVersion&&r.relation==="newer"?labelFor(r):

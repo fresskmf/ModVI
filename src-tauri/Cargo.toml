@@ -1,6 +1,6 @@
 [package]
 name = "modvi"
-version = "0.9.19"
+version = "0.9.20"
 description = "ModVI desktop mod manager"
 authors = ["Chris"]
 edition = "2024"

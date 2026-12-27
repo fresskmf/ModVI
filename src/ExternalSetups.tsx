@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {PackageCheck} from "lucide-react";
 import Dependencies from "./Dependencies";
+import {publish,prune} from "./notices";
 import {checkRelease,labelFor} from "./releaseChecks";
 
 type RecordRow={id:number;source:string;status:string;archive:string;installer:string;checked:string};
@@ -13,6 +14,7 @@ function repo(row:RecordRow){
 function active(row:RecordRow){return ["Files verified","Confirmed by you"].includes(row.status)}
 
 export default function ExternalSetups({library,runner,revision,updates,refreshId,filter}:Props){
+ const scope=JSON.stringify([runner,library]);
  const [rows,set]=useState<RecordRow[]>([]);
  const [details,inspect]=useState(0);
  const [busy,wait]=useState(false),[error,fail]=useState("");
@@ -20,7 +22,7 @@ export default function ExternalSetups({library,runner,revision,updates,refreshI
  useEffect(()=>{
    let alive=true;
    invoke<RecordRow[]>("setup_records",{library,runner,id:0,action:"list"})
-     .then(data=>{if(alive)set(data)}).catch(e=>{if(alive)fail(String(e))});
+     .then(data=>{if(alive){set(data);prune(scope,"setup:",data.filter(active).map(row=>"setup:"+repo(row)))}}).catch(e=>{if(alive)fail(String(e))});
    return()=>{alive=false};
  },[library,runner,revision]);
  useEffect(()=>{
@@ -34,7 +36,10 @@ export default function ExternalSetups({library,runner,revision,updates,refreshI
      checked.add(url);
      const version=row.source.split(" · ")[1]||"";
      checkRelease(url,version,false,refreshId>0)
-       .then(r=>{if(alive)show(s=>({...s,[row.id]:labelFor(r)}))})
+       .then(r=>{if(alive){
+         show(s=>({...s,[row.id]:labelFor(r)}));
+         publish(scope,"setup:"+url,r.relation==="newer"?[{id:r.tag_name,page:"Updates",title:"Publisher update · "+url.split("/").pop()+" "+r.tag_name}]:[]);
+       }})
        .catch(()=>{if(alive)show(s=>({...s,[row.id]:"Release check unavailable"}))});
    }
    return()=>{alive=false};

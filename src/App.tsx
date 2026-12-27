@@ -1,3 +1,6 @@
+import {Guide,useInbox} from "./Inbox";
+import {publish} from "./notices";
+import {BookOpen} from "lucide-react";
 import { useAppUpdates } from "./AppUpdates";
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import LogicalInventory from "./LogicalInventory";
@@ -67,7 +70,7 @@ export default function App(){
  useEffect(()=>{
    let active=true;
    setEntries([]);setError("");setBusy(!!runner);
-   if(runner)invoke<Entry[]>("inventory",{runner,library:library||null}).then(r=>{if(active)setEntries(r)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setBusy(false)});
+   if(runner)invoke<Entry[]>("inventory",{runner,library:library||null}).then(r=>{if(active)scanned(r)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setBusy(false)});
    return ()=>{active=false};
  },[runner,library]);
  function connect(isLib:boolean,path:string){
@@ -82,13 +85,18 @@ export default function App(){
     if(path)connect(isLib,path)
    }catch(e){setError(String(e))}finally{setBusy(false)}
  }
+ function scanned(files:Entry[]){
+   setEntries(files);
+   publish(runner,"protected",files.filter(e=>e.verified===false).map(e=>({id:e.path,page:"Inventory",title:"Review "+e.owner+" · "+e.path})));
+ }
  async function refresh(){bump(v=>v+1);
    setBusy(true);setError("");
-   try{setEntries(await invoke<Entry[]>("inventory",{runner,library:library||null}))}
+   try{scanned(await invoke<Entry[]>("inventory",{runner,library:library||null}))}
    catch(e){setError(String(e));setEntries([])}finally{setBusy(false)}
  }
  function star(e:Entry){const next=marked(e)?stars.filter(s=>s!==key(e)):[...stars,key(e)];setStars(next);save("stars",JSON.stringify(next));if(page==="Favorites")setFull(false)}
- function nav(p:string,icon:React.ReactNode){return <button title={p} aria-label={p} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}>{icon}<span>{p}</span>{p==="Updates"&&appUpdates.pending&&<i className="updateDot" aria-label="ModVI update available"/>}</button>}
+ const inbox=useInbox(runner&&library?JSON.stringify([runner,library]):"",runner,navigate);
+ function nav(p:string,icon:React.ReactNode){return <button title={p} aria-label={p} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}>{icon}<span>{p}</span>{inbox.count(p)>0&&<b className="badge" aria-label={inbox.count(p)+" unread"}>{inbox.count(p)}</b>}</button>}
  function reveal(entry:Entry,withLabel=false){
  return <button className="reveal" title="Open containing folder in File Explorer" aria-label={"Open folder for "+label(entry)} onClick={async()=>{setError("");try{await invoke("open_inventory_folder",{runner,path:entry.path})}catch(e){setError(String(e))}}}><FolderOpen/>{withLabel&&"Open folder"}</button>
  }
@@ -107,13 +115,13 @@ export default function App(){
    <nav><div className="logo"><img src="/mark.svg" alt="ModVI"/><strong>Mod<span>VI</span></strong></div>
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
    {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("Frameworks",<Puzzle/>)}<div className="push"/>{nav("Inventory",<Box/>)}
-   {nav("Settings",<Settings/>)}<small>{metadata.version.replace("+",".")}</small></nav>
+   {nav("Help",<BookOpen/>)}{nav("Settings",<Settings/>)}<small>{metadata.version.replace("+",".")}</small></nav>
    <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":""}</small>
 
-   <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
+   {inbox.button}<button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod repo={setupRepo} frameworks={()=>{setRepo("");setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Updates"&&appUpdates.panel} {page==="Frameworks"?<section className="packages frameworksPage">
+   {page==="Updates"&&appUpdates.panel} {page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>
    {runner?<Frameworks runner={runner} refreshInventory={refresh}/>:<aside className="frameworkCard"><div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>

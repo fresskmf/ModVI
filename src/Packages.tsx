@@ -4,6 +4,7 @@ import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
 import {destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
 type Version={manifest?:Manifest;source:string;files:Record<string,string>};
+import {publish,prune} from "./notices";
 import Frameworks from "./Frameworks";
 import Dependencies from "./Dependencies";
 import ExternalSetups from "./ExternalSetups";
@@ -94,6 +95,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const [selected,pick]=useState<string[]>([]);
  const [checks,check]=useState<Record<string,Release|string>>({});
  const mods=Object.entries(model.mods);
+ const scope=JSON.stringify([runner,library]);
  const [refreshId,recheck]=useState(0);
  const [lastCheck,checkedAt]=useState("");
  const ready=mods.filter(([id,m])=>{
@@ -112,7 +114,10 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const upstream=m.official?.source||m.source;if(!upstream.startsWith("https://github.com/")||m.pin)continue;
  const link=upstream.split(" · ")[0].split("/releases")[0];
  requests.push(checkRelease(link,upstream.split(" · ")[1]||"",m.beta,manual)
-   .then(r=>{if(active)check(c=>({...c,[id]:r}));return r})
+   .then(r=>{if(active){
+    check(c=>({...c,[id]:r}));
+    publish(scope,"mod:"+id,r.relation==="newer"?[{id:r.tag_name,page:"Updates",title:m.name+" · "+r.tag_name+(m.official?" upstream":" available")}]:[]);
+   }return r})
    .catch(e=>{if(active)check(c=>({...c,[id]:String(e)}));throw e}))
  }
  if(requests.length)void Promise.allSettled(requests).then(results=>{
@@ -138,7 +143,14 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  setBusy(true);setError("");
  try{
  const result=await invoke<Model>("manage",{runner,library,action,id,arg});
- if(action==="list")setModel(result);else {edit(undefined);setEstimate(undefined);if(action==="remove"||action==="resetManaged")inspect("");if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
+ if(action==="list"){
+   setModel(result);
+   prune(scope,"mod:",Object.entries(result.mods).filter(([,m])=>!m.pin&&(m.official?.source||m.source).startsWith("https://github.com/")).map(([id])=>"mod:"+id));
+   publish(scope,"changes",[
+    ...Object.entries(result.issues).map(([id,files])=>({id:JSON.stringify([id,files]),page:"Changes" as const,title:(result.mods[id]?.name||id)+" · "+files.length+" file changes to review"})),
+    ...result.interrupted.map(row=>({id:"recover:"+row.id,page:"Changes" as const,title:"Interrupted installation · "+row.source}))
+   ]);
+ }else {edit(undefined);setEstimate(undefined);if(action==="remove"||action==="resetManaged")inspect("");if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
  return true;
  }catch(e){setError(String(e));return false}finally{setBusy(false)}
  }

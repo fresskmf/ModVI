@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.20 — Notifications and offline help
+
+- Review outstanding releases, recovery and file warnings from the bell. Read state persists locally.
+- Search Help for setup, migration, deployment, backup and troubleshooting steps.
+
 ## 0.9.19 — Setup and settings
 
 - Discover a local VODKA installation, connect a library and review existing mods and frameworks during setup.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { RefreshCw, Download } from "lucide-react";
+import {publish,read} from "./notices";
 import metadata from "../package.json";
 import "./AppUpdates.css";
 
@@ -49,6 +50,10 @@ export function useAppUpdates() {
 
   const version = release?.version;
   const pending = !!version && version !== hidden;
+  useEffect(()=>{
+    if(release)publish("app","app",pending?[{id:version!,title:"ModVI "+version+" available",page:"Updates"}]:[]);
+    else if(read("app").some(n=>n.id===metadata.version))publish("app","app",[]);
+  },[release,pending,version]);
   const panel = <section className="packages appUpdates">
     <aside className="frameworkCard">
       <div className="frameworkHead">
