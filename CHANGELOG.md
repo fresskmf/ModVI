@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.21 — Desktop interface refinements
+
+- Improve compact navigation, keyboard focus and small-window layouts. Search with Ctrl+F and use Escape to return from mod details.
+- Show mod updates in Library, keep actions accessible with reduced motion and make setup easier to resume.
+
 ## 0.9.20 — Notifications and offline help
 
 - Review outstanding releases, recovery and file warnings from the bell. Read state persists locally.

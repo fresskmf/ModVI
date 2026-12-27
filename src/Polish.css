@@ -1,0 +1,38 @@
+/* Keep shell navigation usable at the 800 × 560 desktop minimum. */
+body{margin:0}
+nav{overflow-y:auto;scrollbar-width:thin}
+nav button{position:relative;flex:none}
+nav button[aria-current],button[aria-pressed=true],.segment button[aria-pressed=true]{background:color-mix(in srgb,var(--a) 12%,#141921)}
+nav button[aria-current]::before{content:"";position:absolute;left:0;width:3px;height:18px;border-radius:4px;background:var(--a)}
+.compact nav .badge{position:absolute;right:-5px;top:-3px;font-size:10px;padding:1px 5px}
+@media(max-width:1020px){nav .badge{position:absolute;right:-5px;top:-3px;font-size:10px;padding:1px 5px}}
+@media(max-height:700px){nav{gap:2px;padding-block:8px}.logo{margin-bottom:8px}nav button{padding-block:7px}nav small{margin:3px}}
+@media(max-width:990px){.tools,.modTitle,.fileRow,.line,.frameworkHead,.appSchedule{flex-wrap:wrap}.tools label{min-width:150px}.modTitle h1{font-size:23px}header small{display:none}.libraryBar .segment{max-width:100%;flex-wrap:wrap}.packages .miniVersion{max-width:92px}}
+main>section:not(.packages):not(.detail):not(.setup){min-width:0}
+main>.banner,main>.tools,main>.body,main>.logicalInventory{max-width:1050px;margin-inline:auto}
+.preferences .workCard>.actions{margin:0}
+.preferences .workCard>button{justify-self:start}
+.preferences .cardTop>div{min-width:0}
+.preferences .workCard h2{margin:0}
+.preferences .workCard .cardTop{flex-wrap:nowrap;align-items:flex-start}
+.preferences .settingToggle input{appearance:none;flex:none;width:36px;height:20px;padding:2px;display:grid;background:#414858;border:0;border-radius:20px;cursor:pointer}
+.settingToggle input:before{content:"";border-radius:50%;width:16px;height:16px;background:white;transition:transform .16s}
+.preferences .settingToggle input:checked{background:var(--a)}
+.settingToggle input:checked:before{transform:translateX(16px);background:#101218}
+.packages .mini{transition:background-color .16s,border-color .16s}
+.packages .mini:hover,.packages .mini:focus-within{background:#1f2632;border-color:color-mix(in srgb,var(--a) 45%,var(--line))}
+.mini .openMod:focus-visible{outline-offset:-3px}
+.packages .miniName small{color:var(--muted)}
+.packages .miniActions button{transition:color .15s,border-color .15s}
+.packages .miniActions button:disabled{cursor:not-allowed}
+.noticeRow span{min-width:0;overflow-wrap:anywhere}
+.packages .noticeRow:hover{background:#202936}
+.guide details[open] summary{margin-bottom:14px}
+.guide summary:after{content:"+";margin-left:auto}
+.guide details[open] summary:after{content:"−"}
+:where(button,input,select,summary,textarea):focus-visible{outline:2px solid var(--a);outline-offset:2px}
+@keyframes enterPage{from{opacity:.6;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+ body:not(.still) :is(.settingsLayout>div:last-child,.modTitle,.noticeRow,.guide details[open] p,.preferences,.shelf,.frameworkCard){animation:enterPage .18s ease-out}
+}
+@media(forced-colors:active){.preferences .settingToggle input{appearance:auto}.settingToggle input:before{display:none}}

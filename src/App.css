@@ -17,7 +17,7 @@ nav button,aside .line button,.switch button,label button{background:transparent
 nav button[aria-current],button[aria-pressed=true]{color:var(--a);background:#193335}
 nav small{text-align:center;margin:10px}
 .compact nav{width:76px}
-.compact nav span,.compact strong{display:none}
+.compact nav span,.compact nav strong{display:none}
 .push{flex:1}
 main{flex:1;min-width:0;overflow:auto;padding:0 26px 30px}
 header,.tools,.line,label,.switch{display:flex;align-items:center;gap:10px}

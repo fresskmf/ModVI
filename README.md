@@ -4,7 +4,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.20
+## Windows preview · 0.9.21
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -157,6 +157,10 @@ The original VODKA layout is the baseline. Experimental detection accepts vodka-
 Choose the destination in Settings using the same library. In Profiles open **Copy from another runner**, select the source folder and copy one saved package at a time. The destination starts disabled. Review compatibility and enable explicitly. The original remains in place.
 
 Frameworks can inspect game-folder mods/*/mod.json files or run [Keystone](https://github.com/dazacode/keystone) doctor after confirmation with its own configuration. These tools do not enable Keystone loading in a native launch. Use your existing launcher as usual.
+
+## Interface checks
+
+Run `node --test scripts/notices.test.mjs` with Node 24. To test the built interface, run `npm run build`, make playwright-core available to Node and run `node scripts/ui-smoke.cjs` on Windows with Edge installed. The smoke test replaces desktop calls with sample data and intercepts network requests. It does not exercise live runners or installers.
 
 ## Verification
 

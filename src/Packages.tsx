@@ -41,7 +41,21 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  remember(document.querySelector("main")?.scrollTop||0);inspect(id);setTab(destination);
  document.querySelector("main")?.scrollTo(0,0)
  }
- function back(){inspect("");requestAnimationFrame(()=>document.querySelector("main")?.scrollTo(0,scroll))}
+ function back(){
+   inspect("");requestAnimationFrame(()=>{
+     document.querySelector("main")?.scrollTo(0,scroll);
+     document.querySelector<HTMLButtonElement>('[data-mod="'+CSS.escape(detail)+'"]')?.focus({preventScroll:true})
+   })
+ }
+ useEffect(()=>{
+   if(!detail)return;
+   document.querySelector<HTMLButtonElement>(".packages .return")?.focus({preventScroll:true});
+   const escape=(e:KeyboardEvent)=>{
+     if(e.key==="Escape"&&!document.querySelector('[role="dialog"]')&&!e.defaultPrevented)back()
+   };
+   window.addEventListener("keydown",escape);
+   return()=>window.removeEventListener("keydown",escape);
+ },[detail]);
  function star(id:string){
  const key=runner+"|"+id;const next=stars.includes(key)?stars.filter(s=>s!==key):[...stars,key];favorite(next);localStorage.setItem("modvi.favorites",JSON.stringify(next))
  }
@@ -281,13 +295,14 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {home&&view==="Table"&&<div className="tableHeading"><span>Mod</span><span>Version</span><span>Status</span></div>}
  {visible.map(([key,mod])=>{
  const result=checks[key],source=mod.source.split(" · "),version=source[1]||"Local";
- const state=updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?(mod.official?"Upstream · ":"")+labelFor(result):lastCheck==="Automatic checks off"?"Not checked":"Checking…"):status(key,mod);
+ const newer=home&&result&&typeof result!=="string"&&result.relation==="newer"&&!mod.pin&&!model.issues[key]&&!mod.next;
+ const state=updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?(mod.official?"Upstream · ":"")+labelFor(result):lastCheck==="Automatic checks off"?"Not checked":"Checking…"):newer?(mod.official?"Upstream update":mod.disabled?"Disabled · Update":"Update available"):status(key,mod);
  return <article className="mini" key={key}>
- <button className="openMod" aria-label={"Open "+mod.name} onClick={()=>openMod(key,updates?"Versions":group==="My Forks"&&home?"Personal builds":"Overview")}>
+ <button className="openMod" data-mod={key} aria-label={"Open "+mod.name} onClick={()=>openMod(key,updates||newer?"Versions":group==="My Forks"&&home?"Personal builds":"Overview")}>
  {(!home||view!=="Table")&&<Artwork mod={mod} id={runner+key}/>}
- <span className="miniName"><strong>{mod.name}</strong><small>{changes?model.issues[key].length+" file discrepancies":updates?"Installed · "+version:mod.official?"Personal build":source[0].startsWith("https://github.com/")?source[0].split("/")[3]:"Local package"}</small></span>
+ <span className="miniName"><strong title={mod.name}>{mod.name}</strong><small>{changes?model.issues[key].length+" file discrepancies":updates?"Installed · "+version:mod.official?"Personal build":source[0].startsWith("https://github.com/")?source[0].split("/")[3]:"Local package"}</small></span>
  {home&&<span className="miniVersion">{version}</span>}
- <span className={"pill "+(state==="Deployed"?"ok":model.issues[key]?"attention":"")}>{state}</span>
+ <span className={"pill "+(state==="Deployed"?"ok":newer||model.issues[key]?"attention":"")}>{state}</span>
  {!home&&<ChevronRight/>}</button>
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
  </article>})}</div>}

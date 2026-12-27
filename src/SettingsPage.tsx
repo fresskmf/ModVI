@@ -21,6 +21,7 @@ function Preference({id,label}: {id:string;label:string}){
 }
 
 export default function SettingsPage({guide,runner,library,busy,count,runnerLabel,go,choose,connect,auto,schedule}:Props){
+ const fileCount=count+" inventory "+(count===1?"file":"files");
  const [suggestion,suggest]=useState("");
  const [status,report]=useState("");
  const [section,select]=useState(groups[0]);
@@ -56,7 +57,7 @@ export default function SettingsPage({guide,runner,library,busy,count,runnerLabe
    {!guide&&<button onClick={()=>go("Updates")}>Review updates <ArrowRight/></button>}
  </aside>;
  const review=<aside className="workCard"><h2>Review your setup</h2>
-   <p role="status">{runner?(busy?"Scanning…":runnerLabel+" · "+count+" inventory files · "+status):"Choose a runner to scan existing files."}</p>
+   <p role="status">{runner?(busy?"Scanning…":runnerLabel+" · "+fileCount+" · "+status):"Choose a runner to scan existing files."}</p>
    <p>Only install VISE if your mods require it. Review existing files before tracking them in Changes. Continue launching through VODKA.</p>
    <div className="actions">{["Inventory","Frameworks","Changes"].map(p=><button key={p} disabled={!runner||busy||(p==="Changes"&&!library)} onClick={()=>go(p)}>{p}</button>)}</div>
  </aside>;
@@ -65,7 +66,7 @@ export default function SettingsPage({guide,runner,library,busy,count,runnerLabe
    <div className="prefGrid">{folder(false)}{folder(true)}{review}{policy}</div>
    <button className="primary" disabled={busy||!runner||!library||runnerLabel==="Runner"} onClick={()=>go("Library")}><CheckCircle2/>Open library</button></section>;
  const panels=[
-   <aside className="workCard"><h2>General</h2><p>{runner?runnerLabel+" · "+count+" inventory files":"No runner connected"} · {library?"Library connected":"No library selected"}</p><div className="actions"><button onClick={()=>go("Setup")}>Open setup guide</button><button onClick={()=>go("Inventory")}>Review inventory</button></div></aside>,
+   <aside className="workCard"><h2>General</h2><p>{runner?runnerLabel+" · "+fileCount:"No runner connected"} · {library?"Library connected":"No library selected"}</p><div className="actions"><button onClick={()=>go("Setup")}>Open setup guide</button><button onClick={()=>go("Inventory")}>Review inventory</button></div></aside>,
    <aside className="workCard"><h2>Appearance</h2><Preference id="art" label="Load public GitHub artwork"/><Preference id="motion" label="Interface motion"/><p>Accent colors follow your selected runner. Library and Inventory remember their own layouts.</p></aside>,
    folder(false),
    <>{folder(true)}<aside className="workCard"><h2>Version storage</h2><p>Choose retention on each mod’s Versions tab. Review unused data in Changes before approving removal.</p><button disabled={!runner||!library} onClick={()=>go("Changes")}>Review storage</button></aside></>,

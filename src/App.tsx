@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Boxes, FileSearch, Stethoscope, Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
 import "./App.css";
+import "./Polish.css";
 
 type Entry = {framework?:boolean;verified?:boolean|null;owner?:string|null;path:string;kind:string;size:number;name?:string;version?:string;art?:string};
 const samples:Entry[]=[
@@ -63,7 +64,7 @@ export default function App(){
  const marked=(e:Entry)=>stars.includes(key(e));
  const [logical,group]=useState(pref("inventoryMode")==="logical");
  const grouped=page==="Inventory"&&logical&&!!runner&&!!library;
- const all=demo?samples:entries;
+ const all=demo&&!isTauri()?samples:entries;
  const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path,owner(e)].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
  const navigate=(p:string)=>{if(page==="Setup"&&p!=="Setup")save("setupSeen","yes");if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
@@ -95,6 +96,17 @@ export default function App(){
    catch(e){setError(String(e));setEntries([])}finally{setBusy(false)}
  }
  function star(e:Entry){const next=marked(e)?stars.filter(s=>s!==key(e)):[...stars,key(e)];setStars(next);save("stars",JSON.stringify(next));if(page==="Favorites")setFull(false)}
+ useEffect(()=>{
+   function shortcut(e:KeyboardEvent){
+     if(adding||document.querySelector('[role="dialog"]'))return;
+     if(e.ctrlKey&&e.key.toLowerCase()==="f"){
+       const field=document.querySelector<HTMLInputElement>('main input[type="search"]');
+       if(field){e.preventDefault();field.focus();field.select()}
+     }
+   }
+   window.addEventListener("keydown",shortcut);
+   return()=>window.removeEventListener("keydown",shortcut);
+ },[adding]);
  const inbox=useInbox(runner&&library?JSON.stringify([runner,library]):"",runner,navigate);
  function nav(p:string,icon:React.ReactNode){return <button title={p} aria-label={p} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}>{icon}<span>{p}</span>{inbox.count(p)>0&&<b className="badge" aria-label={inbox.count(p)+" unread"}>{inbox.count(p)}</b>}</button>}
  function reveal(entry:Entry,withLabel=false){
@@ -116,7 +128,7 @@ export default function App(){
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
    {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("Frameworks",<Puzzle/>)}<div className="push"/>{nav("Inventory",<Box/>)}
    {nav("Help",<BookOpen/>)}{nav("Settings",<Settings/>)}<small>{metadata.version.replace("+",".")}</small></nav>
-   <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":""}</small>
+   <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
 
    {inbox.button}<button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod repo={setupRepo} frameworks={()=>{setRepo("");setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
@@ -140,15 +152,15 @@ export default function App(){
     </div>
     {report&&<pre className="frameworkReport">{report}</pre>}
    </aside>
-   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={connect} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
-   <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
-   <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
+   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&(isTauri()||runner&&library)))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Connect your setup</h1><p>Choose a runner and library to manage mods. You can review existing files in Inventory with only a runner selected.</p><button onClick={()=>navigate("Setup")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={connect} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
+   <div className="banner"><div className="eyebrow">{demo?(isTauri()?"INVENTORY":"DESIGN PREVIEW"):runnerLabel.toUpperCase()}</div><h1>{demo?(isTauri()?"Choose a runner":"Sample library"):"Local inventory"}</h1>
+   <div>{all.length} {demo&&!isTauri()?"examples":all.length===1?"file":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
    <div className="tools">{page==="Inventory"&&runner&&library&&<div className="switch">{["Physical","By mod"].map((v,j)=><button key={v} aria-pressed={logical===!!j} onClick={()=>{group(!!j);save("inventoryMode",j?"logical":"physical")}}>{v}</button>)}</div>}{page==="Inventory"&&!grouped&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
    <div className="push"/>
-   <label><Search/><input aria-label="Search" placeholder={demo?"Search library":"Find file or mod"} value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
+   <label><Search/><input type="search" aria-label="Search" placeholder={demo?"Search library":"Find file or mod"} value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
    {!grouped&&<div className="switch">{[["List",List],["Grid",LayoutGrid],["Table",Table2]].map(([v,Icon])=><button key={String(v)} aria-label={String(v)} title={String(v)} aria-pressed={view===v} onClick={()=>{setView(String(v));save("view",String(v))}}><Icon/></button>)}</div>}
    {!demo&&<button disabled={busy} aria-label="Rescan" title="Rescan" onClick={refresh}><RefreshCw/></button>}</div>
    {grouped?<LogicalInventory runner={runner} library={library} query={query} revision={revision} entries={entries} reveal={path=>reveal({path,kind:"",size:0})}/>:<div className="body"><section className={view}>{rows.map(e=><div className="inventoryRow" key={e.path}><button className="row" aria-pressed={item===e} onClick={()=>select(e.path)}><Art item={e}/><div className="name"><b>{label(e)}</b><small>{e.kind}</small>{!demo&&<span className={e.owner?"byMod":"byMod untracked"}>{owner(e)}</span>}</div>{marked(e)&&<Star/>}<small>{e.version??bytes(e.size)}</small></button>{!demo&&reveal(e)}</div>)}
-   {!rows.length&&<p>{busy?"Reading folders…":error?"Check the folder settings.":query?"No matches.":page==="Favorites"?"Star an item in the library to keep it here.":"No supported plugin files found."}</p>}</section>{panel}</div>}</>}
+   {!rows.length&&<p>{busy?"Reading folders…":error?"Check the folder settings.":query?"No matches.":page==="Favorites"?"Star an item in Inventory to keep it here.":"No supported plugin files found."}</p>}</section>{panel}</div>}</>}
    </main></div>
 }
