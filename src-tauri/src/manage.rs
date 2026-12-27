@@ -959,10 +959,16 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 .unwrap()
                 .trim_end_matches('/')
                 .trim_end_matches(".git");
+            let current = m.source.split(" · ").nth(1).unwrap_or_default();
+            let tag = arg["tag"].as_str().ok_or("Missing tag")?;
+            if matches!(crate::github::relation(current, tag), "current" | "older") {
+                return Err("Select a newer release. Use version history for rollback.".into());
+            }
             let (source, data) = crate::github::release_files(
                 repo,
                 arg["tag"].as_str().ok_or("Missing tag")?,
                 arg["asset"].as_u64().ok_or("Missing asset")?,
+                m.beta,
             )?;
             let original = data;
             let (manifest, data) = vault::plan(
@@ -993,6 +999,15 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                     return Err("Resolve edits and unpin before updating.".into());
                 }
                 let next = m.next.take().ok_or("No staged update")?;
+                let state = crate::github::relation(
+                    m.source.split(" · ").nth(1).unwrap_or_default(),
+                    next.source.split(" · ").nth(1).unwrap_or_default(),
+                );
+                if matches!(state, "current" | "older")
+                    || (ids.len() > 1 && (state != "newer" || m.compatibility == "Incompatible"))
+                {
+                    return Err("Review this staged version individually or discard it.".into());
+                }
                 swap_version(m, next);
             }
         }

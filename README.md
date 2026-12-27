@@ -2,7 +2,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.10 phase B
+## Windows preview · 0.9.13
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -12,6 +12,20 @@ Use either the per-user setup executable or the standalone x64 application. Clos
 - **Removal** uses Windows Settings → Apps → Installed apps → ModVI. Leave data removal unchecked to preserve local preferences. Uninstalling the manager does not remove deployed mods or undo third-party setup.
 
 Preview artifacts are unsigned. SHA256SUMS.txt lets you compare downloads against a separately trusted copy of the hashes. Publication is manual.
+
+## Try one mod with original VODKA
+
+1. Close the game, VODKA and ModVI. Back up saves, the runner’s mods and plugins, and the entire ModVI library. A profile alone cannot restore everything.
+2. Open ModVI and confirm the runner and library in Settings. Review Changes before applying anything. Enable one trusted native mod, then close ModVI.
+3. Open VODKA as usual. Confirm the switch is enabled, then play. Close the game and launcher before switching the mod off in ModVI and checking the baseline again.
+
+## Mod and framework checks
+
+Opening the managed library checks GitHub metadata for unpinned GitHub mods. Successful results are cached for an hour, with daily checks while the package view stays open. In Updates, **Check mods and VISE** refreshes both. Stable uses the author’s latest stable release. Include prereleases compares the first page of GitHub releases. Version ordering supports v prefixes, major.minor and semantic versions. Unfamiliar tags need manual comparison.
+
+Queue a ZIP, download for review, inspect the staged files and approve installation separately. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
+
+VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The known Modmee dependency check does not cover every third-party mod.
 
 ## App updates
 

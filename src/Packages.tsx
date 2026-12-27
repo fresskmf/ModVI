@@ -1,10 +1,11 @@
 import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,History,Layers,Plus,SlidersHorizontal,PackageCheck,ArrowLeft,ChevronRight,Star,Search,LayoutGrid,List,Table2,RefreshCw,GitFork,FileText} from "lucide-react";
-import {useEffect,useState} from "react";
+import {useEffect,useState,useRef} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
 import {Archive,Documents,Deployment,type Manifest} from "./Manifest";
 type Version={manifest?:Manifest;source:string;files:Record<string,string>};
-type Release={tag_name:string;body:string|null;assets:{name:string;id:number}[]};
+import Frameworks from "./Frameworks";
+import {checkRelease,labelFor,type Release} from "./releaseChecks";
 type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={original:boolean;interrupted:{id:string;source:string;lines:string[];token:string}[];activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
 type Props={revision:number;page:string;runner:string;library:string;entries:{path:string}[];refresh:()=>Promise<void>};
@@ -45,12 +46,17 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
    setBusy(true);setError("");progress(0);
    try{
      for(const [index,job] of queue.entries()){
+       const mod=model.mods[job.id], current=checks[job.id];
+       if(!mod||mod.pin||mod.official||mod.next||!current||typeof current==="string"||
+          current.tag_name!==job.tag||!current.assets.some(a=>a.id===job.asset)){
+         throw new Error("Queue changed. Clear the queue and review the current releases.");
+       }
        notify("Inspecting "+job.name);
        await invoke("manage",{runner,library,action:"stage",id:job.id,arg:{tag:job.tag,asset:job.asset}});
        progress(index+1);
      }
      setQueue([]);await run();notify("Downloads verified. Review staged files before applying.");
-   }catch(e){await run();setError(String(e));notify("Queue stopped. Completed previews are preserved.")}
+   }catch(e){setQueue([]);await run();setError(String(e));notify("Queue stopped. Completed previews are preserved.")}
    finally{setBusy(false)}
  }
  const [tracking,track]=useState(false);
@@ -78,22 +84,40 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const [selected,pick]=useState<string[]>([]);
  const [checks,check]=useState<Record<string,Release|string>>({});
  const mods=Object.entries(model.mods);
- const ready=mods.filter(([id,m])=>m.next&&!m.pin&&!model.issues[id]).map(([id])=>id);
+ const [refreshId,recheck]=useState(0);
+ const [lastCheck,checkedAt]=useState("");
+ const ready=mods.filter(([id,m])=>{
+   const r=checks[id];
+   return m.next&&!m.pin&&!m.official&&!model.issues[id]&&m.compatibility!=="Incompatible"&&
+     !!r&&typeof r!=="string"&&r.relation==="newer"&&r.tag_name===m.next.source.split(" · ")[1]&&
+     r.assets.some(a=>a.name===m.next?.source.split(" · ")[2]);
+ }).map(([id])=>id);
+ useEffect(()=>{const timer=setInterval(()=>recheck(n=>n+1),86400000);return()=>clearInterval(timer)},[]);
+ const force=useRef(0);
  useEffect(()=>{let active=true;
- check({});for(const [id,m] of mods){
+ const manual=refreshId!==force.current;force.current=refreshId;
+ check({});checkedAt("");
+ const requests=[];for(const [id,m] of mods){
  const upstream=m.official?.source||m.source;if(!upstream.startsWith("https://github.com/")||m.pin)continue;
  const link=upstream.split(" · ")[0].split("/releases")[0];
- invoke<Release>("check_release",{link,beta:m.beta}).then(r=>{if(active)check(c=>({...c,[id]:r}))}).catch(e=>{if(active)check(c=>({...c,[id]:String(e)}))})
+ requests.push(checkRelease(link,upstream.split(" · ")[1]||"",m.beta,manual)
+   .then(r=>{if(active)check(c=>({...c,[id]:r}));return r})
+   .catch(e=>{if(active)check(c=>({...c,[id]:String(e)}));throw e}))
  }
+ if(requests.length)void Promise.allSettled(requests).then(results=>{
+   if(!active)return;
+   const times=results.flatMap(r=>r.status==="fulfilled"?[r.value.checkedAt]:[]);
+   checkedAt(times.length!==results.length?"Some checks failed":"Checked since "+new Date(Math.min(...times)).toLocaleString());
+ });
  return()=>{active=false};
- },[model]);
+ },[model,refreshId]);
  const owned=new Set(mods.flatMap(([,m])=>Object.keys(m.files).flatMap(f=>[f,f+".disabled"])));
  const external=entries.map(e=>e.path.split("\\").join("/")).filter(f=>!f.toLowerCase().endsWith(".disabled")&&!f.includes("/.disabled/")&&(!f.startsWith("mods/")||!owned.has(f.slice(5))));
  const warning=external.length?"Unmanaged files may remain active: "+external.join(", "):"";
  const visible=mods.filter(([id,m])=>{
  const release=checks[id],origin=m.official?.source||m.source;
  if(changes)return !!model.issues[id];
- if(updates)return !!m.next||(!m.pin&&origin.startsWith("https://github.com/")&&(!release||typeof release==="string"||release.tag_name!==origin.split(" · ")[1]));
+ if(updates)return !!m.next||(!m.pin&&origin.startsWith("https://github.com/")&&(!release||typeof release==="string"||["newer","review"].includes(release.relation)));
  return [m.name,m.source].join(" ").toLowerCase().includes(filter.toLowerCase())&&(group==="All"||(group==="Favorites"&&stars.includes(runner+"|"+id))||(group==="My Forks"&&!!(m.fork||m.official))||(group==="Disabled"&&m.disabled));
  }).sort(([,x],[,y])=>x.name.localeCompare(y.name));
  const local=entries.map(e=>e.path.replace(/\\/g,"/")).filter(f=>f.startsWith("mods/")).map(f=>f.slice(5)).filter(f=>!owned.has(f));
@@ -162,12 +186,15 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <button onClick={()=>run("beta",id)}>{m.beta?"Include prereleases":"Stable releases"}</button>
  <label>Versions to keep <select value={m.retain||3} onChange={e=>run("retain",id,Number(e.target.value),"Change retention? Review cleanup separately in Changes.")}>{[1,2,3,5,10,20].map(n=><option key={n}>{n}</option>)}</select></label></div>
   {checks[id]&&(()=>{const r=checks[id];if(typeof r==="string")return <p>{r}</p>;
- if(m.next)return null;if(r.tag_name===(m.official?.source||m.source).split(" · ")[1])return <small>Current release</small>;
- return <details open><summary>Upstream release · {r.tag_name}</summary><button onClick={()=>setTab("Release notes")}>Read release notes</button>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
+ if(m.next)return null;if(r.relation==="current"||r.relation==="older")return <small>{labelFor(r)} · {r.tag_name}</small>;
+ return <details open><summary>Upstream release · {r.tag_name}</summary>
+ {r.relation==="review"&&<p className="warn">Version order unknown. Compare the installed tag and release notes before queueing.</p>}
+ {!r.assets.length&&<p>No ZIP within the 256 MiB limit. Review the author’s installation instructions.</p>}
+ {m.compatibility==="Incompatible"&&<p className="warn">Marked incompatible with this runner. Excluded from batch updates.</p>}<button onClick={()=>setTab("Release notes")}>Read release notes</button>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
  {m.next?.manifest?.folder&&<Deployment manifest={m.next.manifest}/>}
  {m.next&&<><details open><summary>Staged · {m.next.source}</summary>
  {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{f}</code>)}</details>
- <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],"Install this trusted release and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}
+ <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],(m.compatibility==="Incompatible"?"Marked incompatible. ":"")+"Apply "+m.next?.source+" and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}
  <h4>Rollback history</h4>
   {!m.official&&m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}{!v.manifest?.folder?" · legacy layout":""}</button>)}
  {!m.history.length&&<small>No older official versions saved.</small>}
@@ -193,8 +220,12 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  </>}
   {model.interrupted.map(row=><aside key={row.id} className="warn"><h2>Interrupted installation</h2><p>{row.source}</p>{row.lines.map(line=><code key={line}>{line}</code>)}<button disabled={busy} onClick={()=>run("recoverInstall",row.id,row.token,"Remove only matching new files and close this incomplete record? Modified and pre-existing files will remain.")}>Recover installation</button></aside>)}
  {(profiles||model.profile==="Vanilla")&&warning&&<p className="warn">{warning}</p>}
-  {updates&&<p>Review GitHub releases and queue a ZIP for a file preview. Pinned versions are skipped.</p>}
-  {updates&&ready.length>1&&<button className="primary" onClick={()=>run("upgrade","",ready,"Apply all "+ready.length+" reviewed updates?")}>Apply all staged updates ({ready.length})</button>}
+  {updates&&<>
+ <Frameworks runner={runner} updates refreshId={refreshId}/>
+ <div className="line"><h2>Mods</h2><button disabled={busy} onClick={()=>recheck(n=>n+1)}><RefreshCw/> Check mods and VISE</button></div>
+ <p>{lastCheck&&lastCheck+" · "}Review a ZIP before applying changes. Pinned mods are skipped. Personal builds are protected.</p>
+ </>}
+  {updates&&ready.length>1&&<button className="primary" onClick={()=>run("upgrade","",ready,"Apply staged updates for "+ready.map(k=>model.mods[k].name).join(", ")+"?")}>Apply eligible staged updates ({ready.length})</button>}
   {profiles&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><Layers/></span><div><small>ACTIVE PROFILE</small><h2>{model.profile||"Current setup"}</h2></div><button onClick={()=>transfer("")}>Export current</button></div>
  <p>Snapshots keep versions, settings and enabled mods. Exported JSON needs the original library.</p>
  <div className="actions"><input aria-label="New profile name" placeholder="New profile name" value={profile} onChange={e=>setProfile(e.target.value)}/>
@@ -219,7 +250,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {home&&view==="Table"&&<div className="tableHeading"><span>Mod</span><span>Version</span><span>Status</span></div>}
  {visible.map(([key,mod])=>{
  const result=checks[key],source=mod.source.split(" · "),version=source[1]||"Local";
- const state=updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?result.tag_name:"Checking…"):status(key,mod);
+ const state=updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?(mod.official?"Upstream · ":"")+labelFor(result):"Checking…"):status(key,mod);
  return <article className="mini" key={key}>
  <button className="openMod" aria-label={"Open "+mod.name} onClick={()=>openMod(key,updates?"Versions":group==="My Forks"&&home?"Personal builds":"Overview")}>
  {(!home||view!=="Table")&&<Artwork mod={mod} id={runner+key}/>}
@@ -229,7 +260,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {!home&&<ChevronRight/>}</button>
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
  </article>})}</div>}
- {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending GitHub releases.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
+ {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending mod releases for the selected channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
  {changes&&<>
   {local.length>0&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><PackageCheck/></span><div><h2>Untracked files</h2><p>{local.length} files found in the mods folder.</p></div><button aria-expanded={tracking} onClick={()=>track(!tracking)}>{tracking?"Close":"Track existing files"}<ChevronDown/></button></div>{tracking&&<>
  <p>Only select files owned by this package. Tracking allows ModVI to remove these files.</p>

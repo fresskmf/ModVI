@@ -201,31 +201,121 @@ pub async fn github_preview(
     prepare(&state, runner, library, name, files)
 }
 
+fn version(tag: &str) -> Option<semver::Version> {
+    let tag = tag.trim().trim_start_matches(['v', 'V']);
+    let end = tag.find(['-', '+']).unwrap_or(tag.len());
+    let core = &tag[..end];
+    let suffix = &tag[end..];
+    let normalized = match core.matches('.').count() {
+        1 => format!("{core}.0{suffix}"),
+        2 => tag.to_string(),
+        _ => return None,
+    };
+    semver::Version::parse(&normalized).ok()
+}
+
+pub fn relation(installed: &str, proposed: &str) -> &'static str {
+    if installed == proposed && !installed.is_empty() {
+        return "current";
+    }
+    match (version(installed), version(proposed)) {
+        (Some(a), Some(b)) => match b.cmp_precedence(&a) {
+            std::cmp::Ordering::Greater => "newer",
+            std::cmp::Ordering::Equal => "current",
+            std::cmp::Ordering::Less => "older",
+        },
+        _ => "review",
+    }
+}
+
+fn eligible(r: &Release, beta: bool) -> bool {
+    beta || (!r.prerelease && !version(&r.tag_name).is_some_and(|v| !v.pre.is_empty()))
+}
+
+fn supported(asset: &Asset) -> bool {
+    asset.size > 0 && asset.size <= MAX && asset.name.to_ascii_lowercase().ends_with(".zip")
+}
+
+fn candidate(list: Vec<Release>, beta: bool) -> Result<Release> {
+    let mut items = list.into_iter().filter(|r| eligible(r, beta));
+    let first = items.next().ok_or("No releases on this channel.")?;
+    // An unfamiliar latest tag deserves review, not a guessed version.
+    if version(&first.tag_name).is_none() {
+        return Ok(first);
+    }
+    Ok(items.fold(first, |best, r| {
+        if relation(&best.tag_name, &r.tag_name) == "newer" {
+            r
+        } else {
+            best
+        }
+    }))
+}
+
 #[tauri::command]
-pub async fn check_release(link: String, beta: bool) -> Result<Release> {
+pub async fn check_release(
+    link: String,
+    beta: bool,
+    installed: String,
+) -> Result<serde_json::Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let c = client()?;
-        if !beta {
-            return lookup(&c, &link);
-        }
         let endpoint = endpoint(&link)?;
-        let raw = get(&c, endpoint.trim_end_matches("/latest"), 4 * 1024 * 1024)?;
-        let list: Vec<Release> = serde_json::from_slice(&raw).map_err(err)?;
-        let mut first = list.into_iter().next().ok_or("No releases")?;
-        first
-            .assets
-            .retain(|a| a.name.to_lowercase().ends_with(".zip"));
-        Ok(first)
+        let list = if beta {
+            let raw = get(&c, endpoint.trim_end_matches("/latest"), 4 * 1024 * 1024)?;
+            serde_json::from_slice::<Vec<Release>>(&raw).map_err(err)?
+        } else {
+            let raw = get(&c, &endpoint, 4 * 1024 * 1024)?;
+            vec![serde_json::from_slice::<Release>(&raw).map_err(err)?]
+        };
+        let mut r = candidate(list, beta)?;
+        r.assets.retain(supported);
+        let mut result = serde_json::to_value(&r).map_err(err)?;
+        result["relation"] = relation(&installed, &r.tag_name).into();
+        Ok::<_, String>(result)
     })
     .await
     .map_err(err)?
 }
-pub fn release_files(repo: &str, tag: &str, id: u64) -> Result<(String, Payload)> {
+
+#[test]
+fn update_policy() {
+    assert_eq!(relation("v0.9.9", "0.9.13"), "newer");
+    assert_eq!(relation("v1.2", "1.2.0+build"), "current");
+    assert_eq!(relation("1.2.3", "1.2.3-rc.1"), "older");
+    assert_eq!(relation("1.2.3-beta.2", "1.2.3-beta.10"), "newer");
+    assert_eq!(relation("nightly", "1.2.3"), "review");
+    let list = || {
+        ["v1.0.0", "v2.0.0-rc.1", "v1.1.0"]
+            .map(|tag| Release {
+                body: None,
+                tag_name: tag.into(),
+                prerelease: false,
+                assets: vec![],
+            })
+            .into_iter()
+            .collect()
+    };
+    assert_eq!(candidate(list(), false).unwrap().tag_name, "v1.1.0");
+    assert_eq!(candidate(list(), true).unwrap().tag_name, "v2.0.0-rc.1");
+    let mut a = Asset {
+        id: 1,
+        name: "mod.ZIP".into(),
+        size: MAX,
+        digest: None,
+        browser_download_url: String::new(),
+    };
+    assert!(supported(&a));
+    a.size += 1;
+    assert!(!supported(&a));
+}
+
+pub fn release_files(repo: &str, tag: &str, id: u64, beta: bool) -> Result<(String, Payload)> {
     let release = lookup(&client()?, &format!("{repo}/releases/tag/{tag}"))?;
     let a = release
         .assets
         .iter()
-        .find(|a| a.id == id && release.tag_name == tag)
+        .find(|a| a.id == id && release.tag_name == tag && eligible(&release, beta) && supported(a))
         .ok_or("Release changed")?;
     Ok((format!("{repo} · {tag} · {}", a.name), download(a)?))
 }

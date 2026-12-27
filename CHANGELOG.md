@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.13 — Mod and framework updates
+
+- Compare release versions numerically, handle prereleases, flag unfamiliar tags and reject downgrades in the update flow.
+- Offer manual refresh, filter ZIPs by size and keep uncertain updates out of batch actions.
+- Show VISE separately with file verification and Modmee dependency warnings. Keep the original VODKA launch workflow.
+
 ## 0.9.10 — Windows packaging and app updates
 
 - Build a per-user x64 NSIS installer and standalone executable with SHA-256 checksums.
