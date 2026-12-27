@@ -1,8 +1,8 @@
 # ModVI
 
-[Windows user guide](GUIDE.md) · Also available offline in Help.
+[How ModVI works](CONTEXT.md) · [Windows user guide](GUIDE.md) · Also available offline in Help.
 
-Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
+ModVI manages GTA VI mods, profiles and personal builds on Windows. Review and apply packages in ModVI, then close it and play through the original VODKA launcher.
 
 ## Windows preview · 0.9.27
 

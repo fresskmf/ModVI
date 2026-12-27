@@ -20,6 +20,12 @@ Managed deployment copies runtime files to their expected locations. Documentati
 
 For packages that offer publisher setup, follow the author’s migration instructions. Check the installer destination and retain its folder for undo. Verify the result in Library. Only choose managed copying when the author supports it. External setup can write outside ModVI’s recovery coverage.
 
+## What happens to a ZIP in Downloads?
+
+A local ZIP stays in Downloads. Dropping it opens a preview in memory. After you approve a managed install, ModVI keeps the extracted package files and a manifest in your library and deploys the selected files to the runner. Once installation is verified, you can delete the downloaded ZIP unless you need the original archive itself. Keep publisher setup folders and undo tools separately.
+
+Back up modvi.db and packages together using Settings. A profile export depends on that library. For a missing or unfamiliar file, check Inventory for its owner and review Changes before deleting anything.
+
 ## Import and choose a loader
 
 Drop one archive, folder, ASI, DLL, Lua or Luau file onto the configured app. You can also paste a public GitHub repository, tagged release or release ZIP link in the main window or Add mod. Paste outside other text fields. A single supported release ZIP opens for review automatically. Choose between multiple assets or select individual collection components. Inspection may download the package but installation always awaits approval.
