@@ -220,7 +220,7 @@ fn normalize(files: Payload) -> Result<(String, Payload)> {
         out.push((rel.to_owned(), data))
     }
     if !native {
-        return Err("Expected a native DLL or ASI at the root or inside mods/. Installer and VISE packages need separate setup.".into());
+        return Err("No supported payload found. Choose a Lua or Luau script package, a native DLL or ASI, or specify a source folder.".into());
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok((prefix, out))
@@ -336,6 +336,19 @@ fn prepare_plan(
             });
             continue;
         }
+        if manifest.analysis.script
+            && analysis::script_file(f)
+            && let Some(previous) = manage::read(&runner, f)?
+            && previous == *bytes
+        {
+            kept.push(Existing {
+                path: f.clone(),
+                hash: receipt.hashes[idx].clone(),
+                current: String::new(),
+                defaults: String::new(),
+            });
+            continue;
+        }
         if manage::config(f)
             && let Some(previous) = manage::read(&runner, f)?
         {
@@ -436,9 +449,7 @@ fn validate_preview(runner: &Path, receipt: &Receipt, kept: &[Existing]) -> Resu
     for f in &receipt.files {
         if let Some(old) = kept.iter().find(|k| k.path == *f) {
             if manage::read(runner, f)?.as_deref().map(digest) != Some(old.hash.clone()) {
-                return Err(format!(
-                    "Settings changed since preview: {f}. Inspect again."
-                ));
+                return Err(format!("File changed since preview: {f}. Inspect again."));
             }
         } else {
             fresh.push(f.clone())
@@ -631,6 +642,98 @@ mod tests {
             ("release/mods/catalog/pic.png".into(), vec![2]),
             ("Credits/test.txt".into(), vec![3]),
         ]
+    }
+    fn exercise_script(files: Payload) {
+        let (r, l) = dirs();
+        let state = Pending::default();
+        let preview = || {
+            prepare(
+                &state,
+                r.path().into(),
+                l.path().into(),
+                "Example.zip".into(),
+                files.clone(),
+            )
+            .unwrap()
+        };
+        let run = || apply(state.0.lock().unwrap().take().unwrap());
+        let first = preview();
+        assert!(first.manifest.analysis.script && first.manifest.analysis.requires_vise);
+        assert_eq!(first.receipt.files.len(), 1);
+        let key = &first.receipt.files[0];
+        assert!(key.starts_with(":scripts/"));
+        let path = target(r.path(), key).unwrap();
+        let original = &files
+            .iter()
+            .find(|(f, _)| analysis::script_file(f))
+            .unwrap()
+            .1;
+        assert!(first.manifest.items["README.md"].destination.is_none());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, original).unwrap();
+        let same = preview();
+        assert!(same.conflict.is_none());
+        assert_eq!(same.kept.len(), 1);
+        fs::write(&path, b"edited").unwrap();
+        assert!(run().is_err());
+        assert!(preview().conflict.is_some());
+        assert_eq!(fs::read(&path).unwrap(), b"edited");
+        fs::write(&path, original).unwrap();
+        let stamp = path.metadata().unwrap().modified().unwrap();
+        preview();
+        run().unwrap();
+        assert_eq!(stamp, path.metadata().unwrap().modified().unwrap());
+        assert_eq!(&fs::read(&path).unwrap(), original);
+        assert!(!r.path().join("scripts/README.md").exists());
+        assert!(preview().conflict.is_some());
+        println!(
+            "Verified {} · {}",
+            analysis::location(key),
+            digest(original)
+        );
+    }
+    #[test]
+    fn standalone_script_tracking() {
+        exercise_script(vec![
+            ("Demo.luau".into(), vec![1]),
+            ("README.md".into(), vec![2]),
+        ]);
+    }
+    #[test]
+    #[ignore = "Set MODVI_SCRIPT_ZIP to a single-script ZIP containing README.md"]
+    fn local_script_archive() {
+        let input = std::env::var_os("MODVI_SCRIPT_ZIP").unwrap();
+        exercise_script(local(Path::new(&input)).unwrap());
+    }
+    #[test]
+    fn wrapped_script_deploys_only_runtime_files() {
+        let (r, l) = dirs();
+        let state = Pending::default();
+        let files = vec![
+            ("Example/scripts/example.lua".into(), vec![1]),
+            ("Example/scripts/assets/beep.wav".into(), vec![2]),
+            ("Example/scripts/extra.exe".into(), vec![3]),
+            ("Example/scripts/test.lua".into(), vec![4]),
+        ];
+        let plan = prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Demo.zip".into(),
+            files,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.receipt.files,
+            vec![":scripts/example.lua", ":scripts/assets/beep.wav"]
+        );
+        apply(state.0.lock().unwrap().take().unwrap()).unwrap();
+        assert_eq!(
+            fs::read(r.path().join("scripts/example.lua")).unwrap(),
+            vec![1]
+        );
+        assert!(!r.path().join("scripts/test.lua").exists());
+        assert!(!r.path().join("scripts/extra.exe").exists());
     }
     #[test]
     fn plugin_payload_is_scoped_and_settings_survive() {

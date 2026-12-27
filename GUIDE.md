@@ -20,6 +20,14 @@ Managed deployment copies runtime files to their expected locations. Documentati
 
 For packages that offer publisher setup, follow the author’s migration instructions. Check the installer destination and retain its folder for undo. Verify the result in Library. Only choose managed copying when the author supports it. External setup can write outside ModVI’s recovery coverage.
 
+## Import a standalone Lua or Luau ZIP
+
+Choose Add mod → Choose ZIP, 7Z or RAR and select the archive. A standalone script may be at the root, inside a wrapper or under scripts. Review the destination under scripts and confirm that documentation stays in the library. A package recipe can also specify scripts as its destination.
+
+If the same script is already present and matches byte for byte, Track existing script registers it after approval without rewriting the file. ModVI can then disable or uninstall that script. A different file at that path blocks the import. Review the existing file in Inventory before making a change.
+
+Check VISE and vise-luau.asi and enable the script in your active profile. Avoid running competing scripts that control the same feature.
+
 ## Pick components from a collection
 
 Choose Add mod → Import from GitHub and paste the public repository URL. Find collection or release checks for a supported gta6-mod-pack.v1 manifest at the repository root. A release ZIP is not required. Nothing is selected initially.

@@ -177,6 +177,9 @@ pub fn plan(
             .get_mut(&original)
             .ok_or("Unknown source mapping")?;
         item.kind = category(&rel).into();
+        if manifest.analysis.script && archived(&rel) {
+            continue;
+        }
         item.selectable = true;
         if (!manifest.analysis.plugin && archived(&rel) && !extras.contains(&original))
             || omit.contains(&original)
@@ -189,13 +192,18 @@ pub fn plan(
             format!("{prefix}/{rel}")
         };
         valid(&f)?;
-        let f = if manifest.analysis.plugin {
+        let f = if manifest.analysis.script {
+            format!(":scripts/{f}")
+        } else if manifest.analysis.plugin {
             format!("{}{}", analysis::PLUGINS, f)
         } else {
             f
         };
         item.destination = Some(f.clone());
         data.push((f, b));
+    }
+    if manifest.analysis.script && !data.iter().any(|(f, _)| analysis::script_file(f)) {
+        return Err("Select at least one Lua or Luau script.".into());
     }
     if !manifest.analysis.external_only && !data.iter().any(|(f, _)| category(f) == "Plugin") {
         return Err("At least one plugin must be selected.".into());

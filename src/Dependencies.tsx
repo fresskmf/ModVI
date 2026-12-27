@@ -29,7 +29,8 @@ export default function Dependencies({source,manifest,runner}:{source:string;man
  },[link,tag,runner,attempt,remote]);
  const layout=manifest?.analysis;
  const items=[...docs.evidence];
- if(layout?.requires_vise&&layout.reason.startsWith("Package recipe")){
+ if(layout?.script)items.unshift({name:"VISE",kind:"Required",origin:"Script layout",line:"Check that vise-luau.asi and the script are enabled for this profile."});
+ else if(layout?.requires_vise&&layout.reason.startsWith("Package recipe")){
    items.unshift({name:"VISE",kind:"Required",origin:"Package recipe",line:"requires_vise = true"});
  }
  return <section className="dependencyInfo">

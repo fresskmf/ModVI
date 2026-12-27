@@ -14,6 +14,12 @@ await p.addInitScript(()=>{
  window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};window.isTauri=true;
  window.__TAURI_INTERNALS__={transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:"main"},currentWebview:{label:"main"}},invoke:async(cmd,args)=>{
  if(cmd.startsWith("plugin:"))return 1;
+ if(cmd==="inspect_local")return {token:1,runner:"Test VODKA",shared:[],kept:[{path:":scripts/Demo.luau",current:"",defaults:""}],
+   receipt:{source:"Demo.zip",files:[":scripts/Demo.luau"],bytes:12},
+   manifest:{analysis:{script:true,plugin:false,requires_vise:true,reason:"Script layout",installers:[]},prefix:"",root:"",items:{
+     "Demo.luau":{kind:"Plugin",destination:":scripts/Demo.luau",selectable:true},
+     "README.md":{kind:"Documentation",destination:null,selectable:false}
+   }}};
  if(cmd==="discover_vodka")return "Test VODKA";
  if(cmd==="choose_folder")return "Test Library";
  if(cmd==="runner_label")return "VODKA";
@@ -85,6 +91,16 @@ await p.getByText("Demo Motel",{exact:true}).first().waitFor();
 await nav("Inventory");
 await click("View Frameworks");
 await p.getByRole("heading",{name:"Frameworks",exact:true}).waitFor();
+await click("+ Add mod");
+await click("Choose ZIP, 7Z or RAR");
+const tracking=p.getByRole("button",{name:"Track existing script",exact:true});
+await tracking.waitFor();
+assert(await tracking.isDisabled());
+await p.getByText("Documentation · Library only",{exact:true}).waitFor();
+await p.getByText("scripts/Demo.luau",{exact:true}).waitFor();
+await p.getByLabel(/I trust this package/).check();
+assert(await tracking.isEnabled());
+await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await click("+ Add mod");
 await click("Import from GitHub");
 await p.getByLabel("GitHub repository or release URL").fill("https://github.com/example/pack");

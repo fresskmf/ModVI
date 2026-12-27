@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.25 — Standalone script ZIP imports
+
+- Import Lua and Luau packages without a DLL or ASI. Review script destinations and keep documentation in the library.
+- Track an identical existing script after approval without rewriting it. Conflicting or already managed scripts stay protected.
+- Check VISE and the active script profile before launching.
+
 ## 0.9.24 — Component updates and alternate builds
 
 - Compare each installed component with the latest pinned catalog using its version and file hashes. Review changes before downloading.

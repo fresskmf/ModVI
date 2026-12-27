@@ -40,6 +40,7 @@ pub struct Analysis {
     pub requires_vise: bool,
     pub reason: String,
     pub plugin: bool,
+    pub script: bool,
     pub external_only: bool,
 }
 
@@ -49,6 +50,33 @@ fn is_setup(path: &str) -> bool {
         && (name.starts_with("setup")
             || name.starts_with("install")
             || name.ends_with("installer.exe"))
+}
+
+pub fn script_file(path: &str) -> bool {
+    matches!(
+        path.rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())
+            .as_deref(),
+        Some("lua" | "luau")
+    )
+}
+
+fn script_root(files: &Payload) -> Result<Option<String>> {
+    let mut roots = std::collections::BTreeSet::new();
+    for (name, _) in files.iter().filter(|(f, _)| script_file(f)) {
+        let mut parts = name.split('/').collect::<Vec<_>>();
+        parts.pop();
+        if let Some(i) = parts.iter().position(|s| s.eq_ignore_ascii_case("scripts")) {
+            parts.truncate(i + 1);
+        }
+        roots.insert(parts.join("/"));
+    }
+    if roots.len() > 1 {
+        return Err(
+            "Multiple script locations. Select a single source folder with a layout recipe.".into(),
+        );
+    }
+    Ok(roots.pop_first())
 }
 
 pub fn inspect(files: &Payload, source: &str) -> Result<Analysis> {
@@ -92,10 +120,11 @@ pub fn inspect(files: &Payload, source: &str) -> Result<Analysis> {
         if !r.payload.is_empty() {
             valid(&r.payload)?;
         }
+        a.script = r.destination == "scripts";
         a.plugin = match r.destination.as_str() {
             "plugins" => true,
-            "mods" => false,
-            _ => return Err("Recipe destination must be mods or plugins.".into()),
+            "mods" | "scripts" => false,
+            _ => return Err("Recipe destination must be mods, plugins or scripts.".into()),
         };
         if let Some(path) = r.installer {
             valid(&path)?;
@@ -107,7 +136,7 @@ pub fn inspect(files: &Payload, source: &str) -> Result<Analysis> {
             a.installers = vec![path]
         }
         a.payload = r.payload;
-        a.requires_vise = r.requires_vise;
+        a.requires_vise = r.requires_vise || a.script;
         a.reason = "Package recipe · verify its instructions before choosing".into();
     } else if roots.len() == 1 && !native {
         a.payload = roots.pop_first().unwrap();
@@ -122,16 +151,25 @@ pub fn inspect(files: &Payload, source: &str) -> Result<Analysis> {
                 .into(),
         );
     } else {
-        a.external_only = !native && !a.installers.is_empty();
-        a.reason = if a.external_only {
-            "No supported managed payload found."
+        if !native && let Some(dir) = script_root(files)? {
+            a.payload = dir;
+            a.script = true;
+            a.requires_vise = true;
+            a.reason="Script package detected. Check VISE and vise-luau.asi, then review each script before continuing.".into();
         } else {
-            "Native mod layout detected."
+            a.external_only = !native && !a.installers.is_empty();
+            a.reason = if a.external_only {
+                "No supported managed payload found."
+            } else {
+                "Native mod layout detected."
+            }
+            .into();
         }
-        .into();
     }
     a.method = if a.external_only {
         "Installer"
+    } else if a.script {
+        "Managed scripts"
     } else if a.plugin {
         "Managed plugins"
     } else {
@@ -154,6 +192,31 @@ pub fn mapped(files: Payload, a: &Analysis) -> Result<(String, Payload)> {
         }
         if let Some(rel) = f.strip_prefix(&prefix) {
             valid(rel)?;
+            if a.script {
+                let lower = rel.to_ascii_lowercase();
+                let ext = lower.rsplit('.').next().unwrap_or("");
+                if !matches!(
+                    ext,
+                    "lua"
+                        | "luau"
+                        | "cfg"
+                        | "ini"
+                        | "json"
+                        | "toml"
+                        | "png"
+                        | "wav"
+                        | "ogg"
+                        | "txt"
+                        | "md"
+                        | "rst"
+                        | "markdown"
+                ) {
+                    continue;
+                }
+                if lower == "test.lua" || lower == "test.luau" || lower.starts_with("tests/") {
+                    continue;
+                }
+            }
             if a.plugin {
                 let lower = rel.to_ascii_lowercase();
                 let ext = lower.rsplit('.').next().unwrap_or("");
@@ -168,7 +231,7 @@ pub fn mapped(files: Payload, a: &Analysis) -> Result<(String, Payload)> {
             selected.push((rel.to_string(), b));
         }
     }
-    if a.plugin {
+    if a.plugin || a.script {
         Ok((prefix, selected))
     } else {
         let (inner, files) = normalize(selected)?;

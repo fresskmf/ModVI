@@ -1185,6 +1185,7 @@ fn run_inner(
                 vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?
             };
             if manifest.analysis.external_only
+                || manifest.analysis.script != m.manifest.analysis.script
                 || manifest.analysis.plugin != m.manifest.analysis.plugin
             {
                 return Err(
@@ -1321,6 +1322,7 @@ fn run_inner(
                 &m.manifest.omit,
             )?;
             if manifest.analysis.external_only
+                || manifest.analysis.script != m.manifest.analysis.script
                 || manifest.analysis.plugin != m.manifest.analysis.plugin
             {
                 return Err("Installation method changed. Review through Add mod.".into());
@@ -2199,6 +2201,16 @@ pub fn inventory_owners(db: &Connection, root: &Path) -> Result<BTreeMap<String,
 }
 pub fn reserve_check(db: &Connection, root: &Path, files: &[String]) -> Result<()> {
     crate::ownership::protect(&crate::ownership::frameworks(root), files.iter())?;
+    if files.iter().any(|k| k.starts_with(":scripts/")) {
+        let owners = inventory_owners(db, root)?;
+        let paths = files.iter().filter(|k| k.starts_with(":scripts/"));
+        crate::ownership::protect(&crate::ownership::load(root, db)?, paths.clone())?;
+        for key in paths {
+            if let Some(name) = owners.get(&analysis::location(key).to_lowercase()) {
+                return Err(format!("Already managed by {name}. Open it in Library."));
+            }
+        }
+    }
     if db.table_exists(None, "recovery").map_err(err)?
         && db
             .query_row(
