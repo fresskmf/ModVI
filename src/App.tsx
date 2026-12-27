@@ -102,7 +102,7 @@ export default function App(){
    <nav><div className="logo"><img src="/mark.svg" alt="ModVI"/><strong>Mod<span>VI</span></strong></div>
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
    {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("Frameworks",<Puzzle/>)}<div className="push"/>{nav("Inventory",<Box/>)}
-   {nav("Settings",<Settings/>)}<small>{metadata.version}</small></nav>
+   {nav("Settings",<Settings/>)}<small>{metadata.version.replace("+",".")}</small></nav>
    <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":""}</small>
 
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>

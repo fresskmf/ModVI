@@ -16,11 +16,12 @@ try {
     $release = Join-Path $PWD 'src-tauri/target/release'
     $setup = Join-Path $release "bundle/nsis/ModVI_${version}_x64-setup.exe"
     $binary = Join-Path $release 'modvi.exe'
-    $out = Join-Path $PWD "preview/windows/$version"
+    $label = $version.Replace('+','.')
+    $out = Join-Path $PWD "preview/windows/$label"
     New-Item -ItemType Directory -Path $out -Force | Out-Null
     $files = [ordered]@{
-        "ModVI-$version-x64-Setup.exe" = $setup
-        "ModVI-$version-x64.exe" = $binary
+        "ModVI-$label-x64-Setup.exe" = $setup
+        "ModVI-$label-x64.exe" = $binary
     }
     $checksums = foreach ($name in $files.Keys) {
         $source = Get-Item -LiteralPath $files[$name]

@@ -5,6 +5,7 @@ import "./Packages.css";
 import {destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
 type Version={manifest?:Manifest;source:string;files:Record<string,string>};
 import Frameworks from "./Frameworks";
+import Dependencies from "./Dependencies";
 import ExternalSetups from "./ExternalSetups";
 import {checkRelease,labelFor,type Release} from "./releaseChecks";
 type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
@@ -170,8 +171,9 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {m?<div className="modPage">
  <button className="return" onClick={back}><ArrowLeft/> Back to {page}</button>
  <div className="modTitle"><Artwork key={id} mod={m} id={runner+id}/><div><small>{status(id,m)} · {m.official?"Personal build":m.manifest?.analysis?.method||"Native mod"}</small><h1>{m.name}</h1><span>{m.source.split(" · ")[1]||"Local version"} · {Object.keys(m.files).length} files</span></div>{favoriteButton(id)}{toggle(id,m)}</div>
- <div className="modTabs" aria-label="Mod sections">{["Overview","Release notes","Files","Settings","Versions","Personal builds","Licenses"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+ <div className="modTabs" aria-label="Mod sections">{["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
  <aside className="tabBody">
+ {tab==="Dependencies"&&<Dependencies source={m.source} manifest={m.manifest} runner={runner}/>}
  {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}
  {tab==="Overview"&&<><h2>Installation</h2>
  <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd><dt>Location</dt><dd>{runner}{m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
@@ -205,7 +207,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {r.relation==="review"&&<p className="warn">Version order unknown. Compare the installed tag and release notes before queueing.</p>}
  {!r.assets.length&&<p>No ZIP within the 256 MiB limit. Review the author’s installation instructions.</p>}
  {m.compatibility==="Incompatible"&&<p className="warn">Marked incompatible with this runner. Excluded from batch updates.</p>}<button onClick={()=>setTab("Release notes")}>Read release notes</button>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
- {m.next?.manifest?.folder&&<Deployment manifest={m.next.manifest}/>}
+ {m.next?.manifest?.folder&&<><Dependencies source={m.next.source} manifest={m.next.manifest} runner={runner}/><Deployment manifest={m.next.manifest}/></>}
  {m.next&&<><details open><summary>Staged · {m.next.source}</summary>
  {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{destination(f)}</code>)}</details>
  <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],(m.compatibility==="Incompatible"?"Marked incompatible. ":"")+"Apply "+m.next?.source+" and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}

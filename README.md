@@ -2,7 +2,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.16
+## Windows preview · 0.9.16.1
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -26,6 +26,14 @@ Opening the managed library checks GitHub metadata for unpinned GitHub mods. Suc
 Queue a ZIP, download for review, inspect the staged files and approve installation separately. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
 
 VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The detected ASI list is a hint. Check each plugin’s requirements.
+
+## Dependencies and VISE
+
+The Dependencies tab and install previews read the README and release notes from the package’s exact GitHub tag when available. English text matching looks for VISE, ViceHook and native mod loading. It displays excerpts and additional requirements for review. It does not infer that an absent mention means a dependency is unnecessary. GitHub failures, ambiguous phrasing, untagged sources and custom loaders may require manual review. Documentation is treated as text and cannot launch an installer.
+
+In Frameworks, Recheck scans the selected runner. Installed VISE versions come from vise-bundle.json and core hashes from the local installation manifest. Compare with latest checks against the publisher bundle. When a version is present or local files conflict, duplicate setup is blocked. A failed attempt with no installed files can be retried. Close the game and launcher before setup. The installer uses the publisher’s noninteractive mode without the optional trainer. Check output and exit status before retrying. A verified install does not prove gameplay compatibility.
+
+Review duplicate installers compares each retained setup tree with the official ZIP and asks before removing redundant copies. It preserves a matching installation source when available. It does not uninstall VISE. Installer ZIPs, logs and receipts are stored in the app data installers folder.
 
 ## Library snapshots and clean start
 
@@ -75,7 +83,7 @@ A build with a trusted public key can download a newer stable installer after ap
 
 ## Build Windows artifacts
 
-After completing the prerequisites below, run `npm.cmd ci` and `npm.cmd run package:windows` with the x64 MSVC Rust toolchain. Tauri may download NSIS tooling on the first build. Find both executables and checksums in `preview/windows/<version>/`. This command does not install or publish the application.
+After completing the prerequisites below, run `npm.cmd ci` and `npm.cmd run package:windows` with the x64 MSVC Rust toolchain. Tauri may download NSIS tooling on the first build. Find both executables and checksums in `preview/windows/<version>/`. The local 0.9.16.1 hotfix uses 0.9.16+1 in Cargo, npm and Tauri. Build metadata does not increase SemVer precedence. Install this preview manually and use a new three-part version for the next published update. This command does not install or publish the application.
 
 ## Run from source
 

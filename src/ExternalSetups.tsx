@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {PackageCheck} from "lucide-react";
+import Dependencies from "./Dependencies";
 import {checkRelease,labelFor} from "./releaseChecks";
 
 type RecordRow={id:number;source:string;status:string;archive:string;installer:string;checked:string};
@@ -13,6 +14,7 @@ function active(row:RecordRow){return ["Files verified","Confirmed by you"].incl
 
 export default function ExternalSetups({library,runner,revision,updates,refreshId,filter}:Props){
  const [rows,set]=useState<RecordRow[]>([]);
+ const [details,inspect]=useState(0);
  const [busy,wait]=useState(false),[error,fail]=useState("");
  const [latest,show]=useState<Record<number,string>>({});
  useEffect(()=>{
@@ -52,6 +54,8 @@ export default function ExternalSetups({library,runner,revision,updates,refreshI
    {visible.map(r=><details key={r.id} open={updates}>
      <summary>{r.source} · {r.status}{latest[r.id]?" · "+latest[r.id]:""}</summary>
      <p>{r.checked||"Awaiting a file check. Installation is unconfirmed."}</p>
+     <button aria-expanded={details===r.id} onClick={()=>inspect(details===r.id?0:r.id)}>Dependencies</button>
+     {details===r.id&&<Dependencies source={r.source} runner={runner}/>}
      <small>Installer</small><code>{r.installer}</code>
      <small>Previous mapped files, if any</small><code>{library}/{r.archive}</code>
      <div className="actions">

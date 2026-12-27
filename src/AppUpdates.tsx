@@ -53,7 +53,7 @@ export function useAppUpdates() {
     <aside className="frameworkCard">
       <div className="frameworkHead">
         <span className="workIcon"><Download/></span>
-        <div><div className="cardTitle"><h2>ModVI</h2><small className="pill">v{metadata.version}</small></div>
+        <div><div className="cardTitle"><h2>ModVI</h2><small className="pill">v{metadata.version.replace("+",".")}</small></div>
           <p aria-live="polite">{busy || (error ? "Update status unavailable" : version ? "Version " + version + " available" : release ? "Up to date" : "Stable releases")}</p>
         </div>
         <button disabled={!!busy || !isTauri()} onClick={() => void request()}><RefreshCw/> Check now</button>

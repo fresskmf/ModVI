@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.16.1 — VISE and dependency hotfix
+
+- Read installed VISE metadata, compare core hashes and guard against concurrent or repeated setup per runner and version. Only verified older installs qualify for updates.
+- Reuse checksum-verified downloads and matching extracted folders. Review exact duplicate copies before removal. Setup excludes the optional trainer.
+- Display rescans, installer output and exit codes. Read tagged GitHub documentation for dependency evidence in previews, updates and mod details.
+
 ## 0.9.16 — Assisted setup and external tracking
 
 - Run a publisher setup after explicit confirmation or open the extracted folder. Archive known pre-install files, record outcomes and compare mapped payloads.

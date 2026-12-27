@@ -3,16 +3,19 @@ import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {Puzzle,ChevronRight,ChevronDown,RefreshCw,Download,GitCompare,FolderOpen} from "lucide-react";
 
-type Status={fingerprint:string;missing:string[];total:number;dependents:string[];vice:boolean;off:boolean};
+type Status={installed:string;verified:boolean;fingerprint:string;missing:string[];total:number;dependents:string[];vice:boolean;off:boolean};
 export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{updates?:boolean;refreshId?:number;runner:string;compact?:boolean;manage?:()=>void}){
  const [status,set]=useState<Status>(),[working,busy]=useState(false),[report,show]=useState(""),[error,fail]=useState("");
  const [expanded,expand]=useState(false);
- const [latest,version]=useState("");
+ const [latest,version]=useState(""),[available,offer]=useState(false);
+ const [rechecked,stamp]=useState("");
  const [attempt,retry]=useState(0);
- const verifiedVersion=status?.fingerprint&&localStorage.getItem("modvi.vise."+status.fingerprint);
+ const verifiedVersion=status?.verified?status.installed:status?.fingerprint&&localStorage.getItem("modvi.vise."+status.fingerprint);
  async function scan(verified=""){
  const data=await invoke<Status>("framework_status",{runner});
  if(data.fingerprint&&verified)localStorage.setItem("modvi.vise."+data.fingerprint,verified);
+ const changed=status?.fingerprint!==data.fingerprint||status?.missing.join()!==data.missing.join()||status?.off!==data.off;
+ stamp("Checked "+new Date().toLocaleTimeString()+" · "+(changed?"Status changed":"No change")+" · "+(data.total-data.missing.length)+" of "+data.total+" core files detected");
  set(data)
  }
  useEffect(()=>{let live=true;set(undefined);fail("");version("");
@@ -21,11 +24,12 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
  useEffect(()=>{
    if(compact||!status)return;
    let live=true;
-   version("Checking release…");
+   offer(false);version("Checking release…");
    checkRelease("https://github.com/letilav0/VISE",verifiedVersion||"",false,!!(refreshId||attempt))
      .then(r=>{
        if(!live)return;
        const bundle=r.assets.filter(a=>/^VISE-Runner-Bundle-[\w.-]+-windows-x64\.zip$/.test(a.name));
+       offer(bundle.length===1&&r.relation==="newer");
        version(bundle.length!==1?"Review official bundle · "+r.tag_name:
          verifiedVersion&&r.relation==="newer"?labelFor(r):
          "Latest "+r.tag_name+(verifiedVersion?" · "+labelFor(r):""));
@@ -33,21 +37,26 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
    return()=>{live=false};
  },[status,verifiedVersion,compact,refreshId,attempt])
  async function action(kind:string){
- busy(true);fail("");show("");
+ busy(true);if(kind!=="scan"){fail("");show("")}
  try{
- if(kind==="scan"){await scan();retry(n=>n+1)}
+ if(kind==="scan"){await scan();fail("");retry(n=>n+1)}
+ else if(kind==="copies"){show(await invoke<string>("review_vise_copies",{runner}))}
  else{
  const result=kind==="install"?await invoke<string>("install_vise",{runner}):await invoke<string>("dependency",{runner,kind:"vise",compare:kind==="verify"});
  show(result);
  const matches=result.includes("Core files verified")||(kind==="verify"&&result.split(" · Matches").length-1===status?.total);
  await scan(matches?result.split("\n")[0].split(" · ")[1]:"")
  }
- }catch(e){fail(String(e))}finally{busy(false)}
+ }catch(e){
+   if(kind==="install"){show(String(e));await scan().catch(reason=>fail(String(reason)))}
+   else fail(String(e))
+ }finally{busy(false)}
  }
  const installed=status&&!status.missing.length;
  const label=!status?"Checking…":status.off?"Disabled proxy":installed?(verifiedVersion?"Verified "+verifiedVersion:"Core files present · version unknown"):status.missing.length===status.total?"Not detected":"Review files";
- const installButton=<button className="primary" disabled={!status||working||status.off} onClick={()=>action("install")}>{installed?"Update / repair":"Install VISE"}</button>
- const feedback=<>{working&&<progress/>}{report&&<p className="frameworkReport" role="status">{report}</p>}{error&&<p role="alert">{error}</p>}</>
+ const blocked=!status||working||status.off||(!installed&&(!!status.installed||status.missing.length!==status.total))||!!installed&&!available;
+ const installButton=<button className="primary" disabled={blocked} onClick={()=>action("install")}>{installed?(available?"Update VISE":verifiedVersion?"Installed":"Compare first"):status?.installed?"Review files":"Install VISE"}</button>
+ const feedback=<>{working&&<progress/>}{rechecked&&<p role="status">{rechecked}</p>}{report&&<p className="frameworkReport" role="status">{report}</p>}{error&&<p role="alert">{error}</p>}</>
  if(compact)return <aside className="framework"><div className="frameworkRow"><Puzzle/><div><b>VISE</b><small>{label}</small></div>
   {!installed&&installButton}
   {manage&&<button onClick={manage} disabled={working} title="Manage frameworks" aria-label="Manage frameworks"><ChevronRight/></button>}
@@ -80,6 +89,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
   <div className="frameworkActions">
    <button disabled={working} onClick={()=>action("verify")}><GitCompare/>Compare with latest</button>
    <button disabled={working} onClick={()=>action("download")}><Download/>Save bundle</button>
+   <button disabled={working} onClick={()=>action("copies")}>Review duplicate installers</button>
    <button disabled={working} onClick={()=>action("scan")}><RefreshCw/>Recheck</button>
   </div>
   {feedback}

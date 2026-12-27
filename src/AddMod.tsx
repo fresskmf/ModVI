@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Archive, FolderOpen, History, X, ShieldAlert, CheckCircle2 } from "lucide-react";
 import "./AddMod.css";
 import {destination,Deployment,type Manifest,type Plan} from "./Manifest";
+import Dependencies from "./Dependencies";
 import Frameworks from "./Frameworks";
 
 type Receipt = {source:string; files:string[]; bytes:number};
@@ -97,6 +98,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  {records.map(r=><details key={r.id}><summary>{r.receipt.source} · {r.complete?"Files verified at install":"Interrupted — check files"}</summary><Files receipt={r.receipt}/></details>)}
  <button className="wide" onClick={back}>Back</button></>:
  preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code>
+ <Dependencies source={preview.receipt.source} manifest={preview.manifest} runner={runner}/>
  {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{analysis.reason}</p>
  {!analysis.external_only&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
  {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
