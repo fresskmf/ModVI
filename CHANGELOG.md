@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.8 — Frameworks layout
+
+Match the Library page width. Group VISE status, bundled compatibility and dependencies together. Open Core files to review the runner path and missing files. Align Keystone diagnostics and VISE controls in consistent action rows.
+
 ## 0.9.7 — File ownership and runner activity
 
 - Show mod names alongside files in Inventory, search by mod and open containing folders in File Explorer. Known external plugins are labeled separately from managed files.

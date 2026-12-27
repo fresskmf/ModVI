@@ -155,3 +155,37 @@ aside .reveal{margin:12px 0;width:100%}
 .Table .inventoryRow{border-radius:6px}
 .Table .byMod{margin:0}
 .body>section{align-content:start}
+
+.frameworksPage{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;container-type:inline-size}
+.frameworkHead,.frameworkActions,.frameworkInfo>div,.frameworkFacts button{display:flex;align-items:center;gap:12px}
+.frameworkHead{gap:16px}
+.frameworkHead>div{flex:1;min-width:0}
+.frameworkHead p{color:#b5c0d2;margin:5px 0 0}
+.frameworkHead .cardTitle{gap:10px}
+.frameworkHead .stateBadge:not(.ok):not(.attention){background:#2a3341;color:#c7d3e6}
+.frameworkHead .keystoneIcon{color:#c8b6ff;background:#322944}
+.frameworkActions{padding-top:16px;margin-top:18px;border-top:1px solid var(--line);flex-wrap:wrap;gap:9px}
+.frameworkActions small{margin-left:6px;flex:1 1 220px}
+.frameworkActions button{padding:9px 13px}
+.frameworkActions svg,.frameworkInfo svg{width:16px;height:16px;color:var(--muted)}
+.frameworkFacts{margin-top:20px;display:grid;grid-template-columns:1.18fr 1fr .9fr;border:1px solid var(--line);border-radius:11px;background:#131923;overflow:hidden}
+.frameworkFacts>div,.frameworkFacts button{padding:14px 18px;min-width:0}
+.frameworkFacts>*+*{border-left:1px solid var(--line)}
+.frameworkFacts button{justify-content:space-between;text-align:left;border-radius:0;background:transparent}
+.frameworkFacts button:hover,.frameworkFacts button[aria-expanded=true]{background:#1d2936}
+.frameworkFacts strong{display:block;margin-top:4px;font-weight:600;font-size:14px}
+.frameworkFacts svg{color:var(--a)}
+.frameworkFacts button[aria-expanded=true] svg{transform:rotate(180deg)}
+.frameworkInfo,.frameworkReport{padding:14px 16px;background:#10151e;border-radius:9px;margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+.frameworkInfo p{margin:7px 0}
+.frameworkCard progress{margin-top:12px}
+@container(max-width:700px){
+ .frameworkHead{gap:12px;flex-wrap:wrap}
+ .frameworkFacts>div,.frameworkFacts button{padding:12px}
+ .frameworkActions small{flex-basis:100%;margin:3px 0 0}
+}
+@container(max-width:540px){
+ .frameworkHead>div{min-width:65%}
+ .frameworkFacts{grid-template-columns:1fr}
+ .frameworkFacts>*+*{border-left:0;border-top:1px solid var(--line)}
+}

@@ -1,10 +1,11 @@
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
-import {Puzzle,ChevronRight,RefreshCw} from "lucide-react";
+import {Puzzle,ChevronRight,ChevronDown,RefreshCw,Download,GitCompare,FolderOpen} from "lucide-react";
 
 type Status={fingerprint:string;missing:string[];total:number;editor:boolean;vice:boolean;off:boolean};
 export default function Frameworks({runner,compact,manage}:{runner:string;compact?:boolean;manage?:()=>void}){
  const [status,set]=useState<Status>(),[working,busy]=useState(false),[report,show]=useState(""),[error,fail]=useState("");
+ const [expanded,expand]=useState(false);
  const [latest,version]=useState("");
  async function scan(verified=""){
  const data=await invoke<Status>("framework_status",{runner});
@@ -30,17 +31,40 @@ export default function Frameworks({runner,compact,manage}:{runner:string;compac
  const installed=status&&!status.missing.length;
  const verifiedVersion=status?.fingerprint&&localStorage.getItem("modvi.vise."+status.fingerprint);
  const label=!status?"Checking…":status.off?"Disabled proxy":installed?(verifiedVersion?"Verified "+verifiedVersion:"Core files present · version unknown"):status.missing.length===status.total?"Not detected":"Review files";
- return <aside className="framework"><div className="frameworkRow"><Puzzle/><div><b>VISE</b><small>{label}{latest&&" · Latest "+latest}</small></div>
- {(!compact||!installed)&&<button className="primary" disabled={!status||working||status.off} onClick={()=>action("install")}>{installed?"Update / repair":"Install VISE"}</button>}
- {manage&&<button onClick={manage} disabled={working} title="Manage frameworks" aria-label="Manage frameworks"><ChevronRight/></button>}</div>
- {!compact&&<>
- <p>Shared loader for compatible ASI and Luau mods. The official installer manages the runner’s proxy and settings.</p>
- <code>{runner}</code>
- {status&&status.missing.length>0&&<p>Missing · {status.missing.join(", ")}</p>}
- {status?.off&&<p>Review the disabled proxy in your launcher before installing.</p>}
- <div className="actions"><button disabled={working} onClick={()=>action("verify")}>Compare with latest</button><button disabled={working} onClick={()=>action("download")}>Save bundle</button><button disabled={working} onClick={()=>action("scan")}><RefreshCw/> Recheck</button></div>
- <h4>Bundled capabilities</h4><p>ViceHook and ScriptHook VI compatibility · {status?.vice?"ViceHook.dll detected":"ViceHook.dll not detected"}</p>
- <h4>Known dependents</h4><p>{status?.editor?"Modmee Character Editor detected":"None detected"} · Other plugins may also depend on VISE.</p></>}
- {working&&<progress/>}{report&&<p role="status" style={{whiteSpace:"pre-wrap"}}>{report}</p>}{error&&<p role="alert">{error}</p>}
+ const installButton=<button className="primary" disabled={!status||working||status.off} onClick={()=>action("install")}>{installed?"Update / repair":"Install VISE"}</button>
+ const feedback=<>{working&&<progress/>}{report&&<p className="frameworkReport" role="status">{report}</p>}{error&&<p role="alert">{error}</p>}</>
+ if(compact)return <aside className="framework"><div className="frameworkRow"><Puzzle/><div><b>VISE</b><small>{label}</small></div>
+  {!installed&&installButton}
+  {manage&&<button onClick={manage} disabled={working} title="Manage frameworks" aria-label="Manage frameworks"><ChevronRight/></button>}
+ </div>{feedback}</aside>
+ const partial=status&&status.missing.length>0&&status.missing.length<status.total;
+ return <aside className="frameworkCard">
+  <div className="frameworkHead">
+   <span className="workIcon"><Puzzle/></span>
+   <div><div className="cardTitle"><h2>VISE</h2>
+    <small className={"pill stateBadge "+(status?.off||partial?"attention":installed?"ok":"")}>{error&&!status?"Unavailable":label}</small>
+    {latest&&<small>{latest==="unavailable"?"Latest version unavailable":"Latest "+latest}</small>}
+   </div><p>Shared loader for ASI plugins and Luau scripts.</p></div>
+   {installButton}
+  </div>
+  {status?.off&&<p className="warn">Review the disabled proxy in your launcher before installing.</p>}
+  <div className="frameworkFacts">
+   <div><small>Included compatibility</small><strong>ViceHook &amp; ScriptHook VI</strong></div>
+   <div><small>Known dependents</small><strong>{!status?"Unknown":status.editor?"Modmee Character Editor":"None detected"}</strong></div>
+   <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+    <span><small>Core files</small><strong>{status?(status.total-status.missing.length)+" of "+status.total+" detected":"Check installation"}</strong></span><ChevronDown/>
+   </button>
+  </div>
+  {expanded&&<div className="frameworkInfo">
+   <div><FolderOpen/><code>{runner}</code></div>
+   {status&&<p>{status.missing.length?"Missing files · "+status.missing.join(", "):"All expected core files are present."}</p>}
+   <small>The official installer manages the runner’s proxy and settings. Other mods may also depend on VISE.</small>
+  </div>}
+  <div className="frameworkActions">
+   <button disabled={working} onClick={()=>action("verify")}><GitCompare/>Compare with latest</button>
+   <button disabled={working} onClick={()=>action("download")}><Download/>Save bundle</button>
+   <button disabled={working} onClick={()=>action("scan")}><RefreshCw/>Recheck</button>
+  </div>
+  {feedback}
  </aside>
 }

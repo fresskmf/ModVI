@@ -5,7 +5,7 @@ import AddMod from "./AddMod";
 import metadata from "../package.json";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
+import { Boxes, FileSearch, Stethoscope, Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
 import "./App.css";
 
 type Entry = {owner?:string|null;path:string;kind:string;size:number;name?:string;version?:string;art?:string};
@@ -98,9 +98,26 @@ export default function App(){
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod frameworks={()=>{setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Frameworks"?<section className="setup"><h1>Frameworks</h1>{runner?<Frameworks runner={runner}/>:<button onClick={()=>navigate("Settings")}>Select a runner in Settings</button>}<aside><h2>Keystone · experimental</h2><p>Inspect manifests in the game folder. Doctor uses Keystone’s own configured game and port. Native launch stays unchanged.</p>
- <div className="line"><button disabled={busy} onClick={()=>inspect(false)}>Read manifests</button><button disabled={busy} onClick={()=>inspect(true)}>Run doctor…</button></div>
- {report&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report}</pre>}</aside></section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
+   {page==="Frameworks"?<section className="packages frameworksPage">
+   <h1>Frameworks</h1>
+   {runner?<Frameworks runner={runner}/>:<aside className="frameworkCard"><div className="frameworkHead">
+    <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>
+    <button onClick={()=>navigate("Settings")}>Choose runner</button>
+   </div></aside>}
+   <aside className="frameworkCard">
+    <div className="frameworkHead">
+     <span className="workIcon keystoneIcon"><Boxes/></span>
+     <div><div className="cardTitle"><h2>Keystone</h2><small className="pill">Experimental</small></div>
+      <p>Inspect mod manifests and diagnose setup issues without changing native launch.</p></div>
+    </div>
+    <div className="frameworkActions">
+     <button disabled={busy} onClick={()=>inspect(false)}><FileSearch/>Read manifests</button>
+     <button disabled={busy} onClick={()=>inspect(true)}><Stethoscope/>Run doctor…</button>
+     <small>Doctor uses Keystone’s configured game and port.</small>
+    </div>
+    {report&&<pre className="frameworkReport">{report}</pre>}
+   </aside>
+   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
  <label className="pref"><input type="checkbox" defaultChecked={pref("art")!=="off"} onChange={e=>save("art",e.target.checked?"on":"off")}/>Load public GitHub artwork</label>
  <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect a runner without creating a library.</p>
  {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"Runner installation"}</h2>
