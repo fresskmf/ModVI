@@ -36,6 +36,11 @@ export default function App(){
  const [view,setView]=useState(pref("view")||"List"), [compact,setCompact]=useState(pref("compact")==="true");
  const [page,setPage]=useState("Library"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
+ const [setupRepo,setRepo]=useState("");
+ useEffect(()=>{
+   const review=(e:Event)=>{const url=(e as CustomEvent<string>).detail;if(!url||!runner||!library)return;setRepo(url);setAdding(true)};
+   window.addEventListener("modvi-setup",review);return()=>window.removeEventListener("modvi-setup",review);
+ },[runner,library]);
  const [adding,setAdding]=useState(false); const demo=!runner;
  const [runnerLabel,setLabel]=useState("Runner"),[report,setReport]=useState("");
  useEffect(()=>{let active=true;
@@ -101,7 +106,7 @@ export default function App(){
    <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":""}</small>
 
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {adding&&<AddMod frameworks={()=>{setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
+   {adding&&<AddMod repo={setupRepo} frameworks={()=>{setRepo("");setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
    {page==="Updates"&&appUpdates.panel} {page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>

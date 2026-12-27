@@ -2,7 +2,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.15
+## Windows preview · 0.9.16
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -49,6 +49,17 @@ An archive can include a root-level `modvi-recipe.json`. Example for a fictional
 ```
 
 Only mods and plugins are accepted destinations. The optional version field must match the GitHub tag exactly. Omit it for local packages. Recipes cannot execute scripts, request deletions or choose arbitrary destinations. The method suggestion and remembered choice never grant permission to install.
+
+### Publisher setups
+
+On the method screen, a single setup is recommended by default if detected. Review the actual package and instructions. A filename alone cannot establish authenticity. For packages with a supported payload, switch to Managed to review exact file destinations. Your last choice for that source is remembered.
+
+- **Run setup** requires a second system prompt. It extracts a fresh copy, archives the original package and saves previous files at known mapped destinations under `packages/assisted-…` in the library. No backup of unknown external changes is possible. Avoid overlapping a managed package with an external setup.
+- **Open extracted folder** stages the same files and opens Explorer. Launch the installer yourself if trusted. Retain its folder for publisher recovery.
+- **Library → Publisher setups** shows the source, extracted installer path, pre-install copies and status. Verify files after the wizard finishes. An installer exit alone never proves installation. ModVI compares known payload hashes excluding settings. If there is no mapped payload, or the same files were already present, confirm manually after checking the installer log. Forget record only removes tracking.
+- **Updates** checks stable GitHub metadata for the latest verified or manually confirmed setup per repository. Choose Review release, find the release and choose a ZIP to repeat assisted setup. Local packages have no inferred remote. Verify older versions again if you restore them.
+
+External setup is outside managed profiles, toggles, clean start and rollback. Use the publisher's supported removal or migration process. Restoring a library snapshot restores the record and saved files, not the live external installation or the separate installer working directory.
 
 ## App updates
 

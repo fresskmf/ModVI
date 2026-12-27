@@ -8,7 +8,7 @@ import Frameworks from "./Frameworks";
 type Receipt = {source:string; files:string[]; bytes:number};
 type Preview = {conflict?:string;manifest:Manifest;shared:string[];kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
-type Props = {frameworks:()=>void;drop:string;runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
+type Props = {repo:string;frameworks:()=>void;drop:string;runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
 type Asset={id:number;name:string;size:number;digest:string|null};
 type Release={tag_name:string;prerelease:boolean;assets:Asset[]};
 
@@ -17,7 +17,7 @@ function Files({receipt}:{receipt:Receipt}) {
  <div className="destinations">{receipt.files.map(path=><code key={path}>{destination(path)}</code>)}</div></>;
 }
 
-export default function AddMod({frameworks,drop,runner,library,close,refresh}:Props){
+export default function AddMod({repo,frameworks,drop,runner,library,close,refresh}:Props){
  const dialog=useRef<HTMLDialogElement>(null);
  const [preview,setPreview]=useState<Preview>();
  const [records,setRecords]=useState<RecordRow[]>();
@@ -28,10 +28,10 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
  function remap(plan:Plan){void run("Rechecking destinations…",async()=>setPreview(await invoke<Preview>("remap",{token:preview?.token,...plan})))}
  const [approved,approve]=useState(false);
  const [done,setDone]=useState<Receipt>();
- const [link,setLink]=useState("");
+ const [link,setLink]=useState(repo);
  const [release,setRelease]=useState<Release>();
  const [guided,guideFor]=useState(""),[direct,urlMode]=useState(false);
- const [github,showGithub]=useState(false);
+ const [github,showGithub]=useState(!!repo);
  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close()},[]);
  useEffect(()=>{if(drop&&!busy&&!preview&&!done){setRecords(undefined);showGithub(false);guideFor("");setError("")}},[drop])
  const [prefix,setPrefix]=useState("");
@@ -42,13 +42,16 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
  const preference="modvi.method."+preview?.receipt.source.split(" · ")[0];
  useEffect(()=>{
    const saved=localStorage.getItem(preference);
-   select(analysis?.external_only||saved==="installer"?analysis?.installers[0]||"":"");
+   select(analysis?.external_only||saved!=="managed"?analysis?.installers[0]||"":"");
  },[preview]);
- function stage(){
+ const [result,report]=useState("");
+ function stage(launch:boolean){
    if(!preview||!approved||!selected)return;
-   void run("Extracting to a new folder…",async()=>{
-     const path=await invoke<string>("stage_setup",{token:preview.token,installer:selected});
-     setSetupPath(path);localStorage.setItem(preference,"installer");
+   void run(launch?"Waiting for publisher setup…":"Extracting to a new folder…",async()=>{
+     const response=await invoke<{path:string;message:string}|null>("stage_setup",{token:preview.token,installer:selected,launch});
+     if(!response)return;
+     setSetupPath(response.path);report(response.message);localStorage.setItem(preference,"installer");
+     await refresh();
    });
  }
  function dismiss(){if(!busy){void invoke("discard");close()}}
@@ -87,8 +90,8 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
  <button aria-label="Close" disabled={!!busy} onClick={dismiss}><X/></button></div>
  {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
  <fieldset disabled={!!busy}>
- {setupPath?<><h3>Setup ready</h3><p>Run the trusted installer from the folder opened in Explorer. Keep the folder for the publisher’s undo tool. External changes are outside ModVI rollback.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
- <p>Open the launcher and check the native mods switches. In-game loading is still unverified.</p>
+ {setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
+ <p>{done.files.some(f=>f.startsWith(":plugins/"))?"Check your plugin loader.":"Check the native mod switches in the launcher."} In-game loading is still unverified.</p>
  <button className="primary wide" onClick={dismiss}>Back to library</button></>:
  records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}
  {records.map(r=><details key={r.id}><summary>{r.receipt.source} · {r.complete?"Files verified at install":"Interrupted — check files"}</summary><Files receipt={r.receipt}/></details>)}
@@ -96,12 +99,14 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
  preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code>
  {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{analysis.reason}</p>
  {!analysis.external_only&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
- {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}</button>)}
+ {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
  {analysis.installers.length>0&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
+ {analysis.plugin&&<p>Check release notes for obsolete files from earlier versions. Untracked files are never deleted automatically.</p>}
  {analysis.requires_vise&&<><p>Check VISE before continuing.</p><Frameworks compact runner={runner} manage={frameworks}/></>}</aside>}
- {selected?<><p>Extract the complete package into a separate folder. Publisher setup can affect files outside this list.</p>
+ {selected?<><p>ModVI archives the package and copies any existing mapped files before setup. Check the destination in the installer. Back up saves separately. Publisher setup can change other files outside this plan.</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package and closed the runner and game.</label>
- <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved} onClick={stage}>Extract and open folder</button></div></>:<>{preview.conflict&&<p role="alert">{preview.conflict} Review the layout below or cancel. Files will not be overwritten.</p>}<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>{dirty&&<p role="alert">Rebuild your preview before installing.</p>}
+ <div className="line"><button onClick={back}>Cancel</button><button disabled={!approved} onClick={()=>stage(false)}>Open extracted folder</button>
+ <button className="primary" disabled={!approved} onClick={()=>stage(true)}>Run setup…</button></div></>:<>{preview.conflict&&<p role="alert">{preview.conflict} Review the layout below or cancel. Files will not be overwritten.</p>}<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>{dirty&&<p role="alert">Rebuild your preview before installing.</p>}
  {preview.shared.map(f=><code key={f}>Share identical asset · {f}</code>)}{preview.kept.filter(k=>!preview.shared.includes(k.path)).map(k=><details key={k.path} open><summary>Keep existing · {k.path}</summary><small>Current and bundled text · first 16 KiB each. Cancel to edit before installing.</small><div className="compare">{[k.current,k.defaults].map((t,i)=><div key={i}><b>{i?"New defaults":"Your settings"}</b><pre>{t.split("\n").map((line,j)=><span key={j} style={{display:"block",background:line!==[k.defaults,k.current][i].split("\n")[j]?"#514426":""}}>{line||" "}</span>)}</pre></div>)}</div></details>)}
  <p><ShieldAlert/> Mods and bundled helpers can run code when loaded. Compatibility and dependencies are unverified. No existing files will be replaced.</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed the runner and the game.</label>

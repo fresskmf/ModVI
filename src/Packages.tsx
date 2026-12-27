@@ -5,6 +5,7 @@ import "./Packages.css";
 import {destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
 type Version={manifest?:Manifest;source:string;files:Record<string,string>};
 import Frameworks from "./Frameworks";
+import ExternalSetups from "./ExternalSetups";
 import {checkRelease,labelFor,type Release} from "./releaseChecks";
 type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={original:boolean;interrupted:{id:string;source:string;lines:string[];token:string}[];activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
@@ -173,7 +174,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <aside className="tabBody">
  {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}
  {tab==="Overview"&&<><h2>Installation</h2>
- <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd><dt>Location</dt><dd>{runner}\\mods</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
+ <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd><dt>Location</dt><dd>{runner}{m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
  <Documents {...docProps} kind="readme"/>
  {m.next&&<button onClick={()=>setTab("Versions")}>Review staged update</button>}
  {m.fork&&<button onClick={()=>setTab("Personal builds")}><GitFork/> Linked personal build</button>}
@@ -183,9 +184,9 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {!model.issues[id]&&<p>Managed files match the saved setup. In-game loading is unverified.</p>}
  </>}
  {tab==="Release notes"&&<><h2>Release notes</h2><Documents {...docProps} kind="changes"/>{typeof release==="string"?<p>{release}</p>:release?<><h3>{release.tag_name}</h3><p className="notes">{release.body||"The author did not include release notes."}</p><button onClick={()=>setTab("Versions")}>Review versions <ChevronRight/></button></>:<p>{m.pin?"Automatic checks are paused for this pinned version.":m.next?"An update is staged. Review it in Versions.":m.source.startsWith("https://github.com/")?"Checking GitHub…":"No GitHub release is linked to this build."}</p>}</>}
- {tab==="Files"&&<><Archive key={id} {...docProps} refresh={refresh}/><h2 style={{marginTop:24}}>Managed files · {Object.keys(m.files).length}</h2><p>{runner}\\mods</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{f}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
+ {tab==="Files"&&<><Archive key={id} {...docProps} refresh={refresh}/><h2 style={{marginTop:24}}>Managed files · {Object.keys(m.files).length}</h2><p>{runner}{m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{f.replace(/^:plugins\//,"")}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
  {tab==="Settings"&&<><h2>Configuration</h2>
-  <div className="actions">{Object.keys(m.files).filter(f=>/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)).map(f=><button key={f} disabled={!!model.issues[id]} onClick={()=>openSettings(id,f)}>Edit {f}</button>)}</div>
+  <div className="actions">{Object.keys(m.files).filter(f=>/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)).map(f=><button key={f} disabled={!!model.issues[id]} onClick={()=>openSettings(id,f)}>Edit {destination(f)}</button>)}</div>
  <label>My compatibility rating for this runner <select value={m.compatibility||"Unknown"} onChange={e=>run("compatibility",id,e.target.value)}>{["Unknown","Working","Incompatible"].map(status=><option key={status}>{status}</option>)}</select></label>
  {!Object.keys(m.files).some(f=>/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f))&&<p>No editable settings files detected.</p>}
  <h4>Artwork</h4><Artwork mod={m} id={runner+id} editable/>
@@ -206,7 +207,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {m.compatibility==="Incompatible"&&<p className="warn">Marked incompatible with this runner. Excluded from batch updates.</p>}<button onClick={()=>setTab("Release notes")}>Read release notes</button>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
  {m.next?.manifest?.folder&&<Deployment manifest={m.next.manifest}/>}
  {m.next&&<><details open><summary>Staged · {m.next.source}</summary>
- {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{f}</code>)}</details>
+ {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{destination(f)}</code>)}</details>
  <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],(m.compatibility==="Incompatible"?"Marked incompatible. ":"")+"Apply "+m.next?.source+" and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}
  <h4>Rollback history</h4>
   {!m.official&&m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}{!v.manifest?.folder?" · legacy layout":""}</button>)}
@@ -238,6 +239,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <div className="line"><h2>Mods</h2><button disabled={busy} onClick={()=>recheck(n=>n+1)}><RefreshCw/> Check mods and VISE</button></div>
  <p>{lastCheck&&lastCheck+" · "}Review a ZIP before applying changes. Pinned mods are skipped. Personal builds are protected.</p>
  </>}
+  {(updates||(home&&group==="All"))&&<ExternalSetups library={library} runner={runner} revision={revision} updates={updates} filter={updates?"":filter} refreshId={refreshId}/>}
   {updates&&ready.length>1&&<button className="primary" onClick={()=>run("upgrade","",ready,"Apply staged updates for "+ready.map(k=>model.mods[k].name).join(", ")+"?")}>Apply eligible staged updates ({ready.length})</button>}
   {profiles&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><Layers/></span><div><small>ACTIVE PROFILE</small><h2>{model.profile||"Current setup"}</h2></div><button onClick={()=>transfer("")}>Export current</button></div>
  <p>Snapshots keep versions, settings and enabled mods. Exported JSON needs the original library.</p>
@@ -273,7 +275,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {!home&&<ChevronRight/>}</button>
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
  </article>})}</div>}
- {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending mod releases for the selected channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
+ {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending managed mod releases for these channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
  {changes&&<>
  <aside className="workCard"><div className="cardTop"><span className="workIcon"><HardDrive/></span><div><h2>Clean start</h2><p>Review removal of all managed mods and settings. Inspect possible leftovers in Inventory. Untracked files may belong to other tools.</p></div><button disabled={!mods.length} onClick={()=>reviewReset("")}>Review removal</button></div>
  {external.length>0&&<details><summary>{external.length} untracked files to review</summary>{external.map(f=><div key={f}><code>{f}</code></div>)}</details>}</aside>

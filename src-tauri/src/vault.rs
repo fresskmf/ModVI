@@ -133,11 +133,20 @@ pub fn plan(
         format!("{root}/")
     };
     let chosen = extras::recipe(files.clone(), root)?;
-    let analysis = analysis::inspect(&chosen, source)?;
+    let mut analysis = analysis::inspect(&chosen, source)?;
     let (native_root, normalized) = if analysis.external_only {
         (String::new(), vec![])
     } else {
-        analysis::mapped(chosen, &analysis)?
+        match analysis::mapped(chosen, &analysis) {
+            Ok(plan) => plan,
+            Err(e) if !analysis.installers.is_empty() => {
+                analysis.external_only = true;
+                analysis.method = "Installer".into();
+                analysis.reason = format!("Manual deployment unavailable. {e}");
+                (String::new(), vec![])
+            }
+            Err(e) => return Err(e),
+        }
     };
     let mut manifest = Manifest {
         analysis,

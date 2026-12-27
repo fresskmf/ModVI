@@ -188,49 +188,7 @@ fn generic_recipe_and_layout() {
     assert!(inspect(&bad, "demo").is_err());
     assert!(validate_key(":plugins/../bad").is_err());
 }
-#[tauri::command]
-pub async fn stage_setup(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, Pending>,
-    token: u64,
-    installer: String,
-) -> Result<PathBuf> {
-    use tauri::Manager;
-    let pack = state
-        .0
-        .lock()
-        .map_err(err)?
-        .take()
-        .filter(|p| p.preview.token == token)
-        .ok_or("Expired preview")?;
-    if !pack
-        .preview
-        .manifest
-        .analysis
-        .installers
-        .contains(&installer)
-    {
-        return Err("Choose a detected installer".into());
-    }
-    let base = app
-        .path()
-        .app_local_data_dir()
-        .map_err(err)?
-        .join("installers");
-    let path =
-        tauri::async_runtime::spawn_blocking(move || extract(&base, &pack.original, &installer))
-            .await
-            .map_err(err)??;
-    let explorer = PathBuf::from(std::env::var_os("WINDIR").ok_or("Windows unavailable")?)
-        .join("explorer.exe");
-    std::process::Command::new(explorer)
-        .arg(path.parent().ok_or("Missing parent")?)
-        .spawn()
-        .map_err(err)?;
-    Ok(path)
-}
-
-fn extract(base: &Path, files: &Payload, installer: &str) -> Result<PathBuf> {
+pub(super) fn extract(base: &Path, files: &Payload, installer: &str) -> Result<PathBuf> {
     fs::create_dir_all(base).map_err(err)?;
     if linked(&fs::symlink_metadata(base).map_err(err)?) {
         return Err("Linked installer folder".into());

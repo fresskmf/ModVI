@@ -28,7 +28,7 @@ export function Deployment({manifest,onReview,dirty}:Props){
  <button onClick={()=>setEdit(!editing)}>Customize layout <ChevronDown/></button>
  {editing&&<><p>Select files to deploy. Keep the destination blank unless your loader supports a subfolder.</p>
  <input type="text" aria-label="Package source folder" placeholder="Source folder · automatic" value={root} onChange={e=>{setRoot(e.target.value);dirty?.(true)}}/>
- <input type="text" aria-label="Destination subfolder" placeholder="Subfolder under mods · optional" value={prefix} onChange={e=>{setPrefix(e.target.value);dirty?.(true)}}/>
+ <input type="text" aria-label="Destination subfolder" placeholder={manifest.analysis?.plugin?"Subfolder under plugins · optional":"Subfolder under mods · optional"} value={prefix} onChange={e=>{setPrefix(e.target.value);dirty?.(true)}}/>
  <button onClick={update}>Rebuild preview</button></>}
  </>}
  </div>

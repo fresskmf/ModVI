@@ -896,6 +896,11 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             let original = local(&path)?;
             let (mut manifest, data) =
                 vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?;
+            if manifest.analysis.external_only
+                || manifest.analysis.plugin != m.manifest.analysis.plugin
+            {
+                return Err("Choose a managed build with the same installation destination.".into());
+            }
             for (f, b) in data {
                 if f.split('/').any(|x| x.starts_with('.')) {
                     return Err("Remove hidden files from build output.".into());
@@ -1529,6 +1534,37 @@ mod tests {
         assert!(owners().is_empty());
     }
     #[test]
+    fn managed_plugin_lifecycle() {
+        let (r, l) = setup();
+        let state = Pending::default();
+        let files = vec![
+            ("Install Another.exe".into(), vec![1]),
+            ("package/plugins/another.asi".into(), vec![2]),
+            ("package/plugins/core/helper.exe".into(), vec![3]),
+        ];
+        prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Another".into(),
+            files,
+        )
+        .unwrap();
+        apply(state.0.lock().unwrap().take().unwrap()).unwrap();
+        let op = |a: &str, id: &str| run(r.path(), l.path(), a, id, Value::Null);
+        let row = op("list", "").unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let path = r.path().join("plugins/another.asi");
+        op("toggle", id).unwrap();
+        assert!(!path.exists());
+        op("toggle", id).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), [2]);
+        op("remove", id).unwrap();
+        assert!(!path.exists());
+        op("undo", "").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), [2]);
+    }
+    #[test]
     fn reviewed_reset() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -1737,7 +1773,7 @@ pub fn logical_inventory(runner: PathBuf, library: PathBuf) -> Result<Vec<Value>
         let mut files = vec![];
         for f in m.files.keys() {
             let disk = placed(m, f).map(|rel| analysis::location(&rel));
-            files.push(json!({"path":f,"disk":disk,"kind":vault::category(f)}));
+            files.push(json!({"path":f.strip_prefix(analysis::PLUGINS).unwrap_or(f),"disk":disk,"kind":vault::category(f)}));
         }
         for (f, item) in &m.manifest.items {
             if item.destination.is_none() {

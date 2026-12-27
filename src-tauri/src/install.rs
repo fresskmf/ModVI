@@ -1,5 +1,7 @@
 #[path = "analysis.rs"]
 pub mod analysis;
+#[path = "assisted.rs"]
+pub mod assisted;
 #[path = "extras.rs"]
 pub mod extras;
 #[path = "manage.rs"]

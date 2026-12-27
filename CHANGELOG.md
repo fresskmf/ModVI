@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.16 — Assisted setup and external tracking
+
+- Run a publisher setup after explicit confirmation or open the extracted folder. Archive known pre-install files, record outcomes and compare mapped payloads.
+- Track publisher setups in Library and offer GitHub release review in Updates. Keep external removal and rollback with the publisher.
+- Show plugin locations in mod details. Guard against switching to incompatible layouts in personal builds.
+
 ## 0.9.15 — Installation analysis and method selection
 
 - Analyze package layouts and declarative recipes, including ASI payloads under plugins and optional setup executables.
