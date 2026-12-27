@@ -4,7 +4,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.23
+## Windows preview · 0.9.24
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -28,6 +28,10 @@ Opening the managed library checks GitHub metadata for unpinned GitHub mods. Suc
 Queue a ZIP, download for review, inspect the staged files and approve installation separately. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
 
 VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The detected ASI list is a hint. Check each plugin’s requirements.
+
+## Collections
+
+Paste a public GitHub repository containing a root `manifest.json` with schema `gta6-mod-pack.v1` into Add mod. Each selected component is tracked separately at its reviewed revision. The picker checks declared VISE and PromptHub prerequisites, validates runtime destinations, and verifies downloaded size and SHA-256. Matching hashes do not establish publisher trust. Review [component selection and updates](GUIDE.md#pick-components-from-a-collection) before deployment.
 
 ## File ownership and cleanup
 
@@ -160,7 +164,7 @@ Frameworks can inspect game-folder mods/*/mod.json files or run [Keystone](https
 
 ## Interface checks
 
-Run `node --test scripts/notices.test.mjs` with Node 24. To test the built interface, run `npm run build`, make playwright-core available to Node and run `node scripts/ui-smoke.cjs` on Windows with Edge installed. The smoke test replaces desktop calls with sample data and intercepts network requests. It does not exercise live runners or installers.
+Run `node --test scripts/notices.test.mjs scripts/collection.test.mjs` with Node 24. To test the built interface, run `npm run build`, make playwright-core available to Node and run `node scripts/ui-smoke.cjs` on Windows with Edge installed. The smoke test replaces desktop calls with sample data and intercepts network requests. It does not exercise live runners or installers.
 
 ## Verification
 

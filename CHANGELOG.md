@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.24 — Component updates and alternate builds
+
+- Compare each installed component with the latest pinned catalog using its version and file hashes. Review changes before downloading.
+- Keep pins, personal builds and independent settings. Review upstream variants as separate builds when their managed original is installed.
+- Includes the setup guide, inbox and protected VISE cleanup from earlier previews. Back up the runner and library before testing.
+
 ## 0.9.23 — Managed collection deployment
 
 - Verify the selected files against the pinned manifest, keep configuration and deploy through the recovery journal.

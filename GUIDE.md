@@ -20,6 +20,18 @@ Managed deployment copies runtime files to their expected locations. Documentati
 
 For packages that offer publisher setup, follow the author’s migration instructions. Check the installer destination and retain its folder for undo. Verify the result in Library. Only choose managed copying when the author supports it. External setup can write outside ModVI’s recovery coverage.
 
+## Pick components from a collection
+
+Choose Add mod → Import from GitHub and paste the public repository URL. Find collection or release checks for a supported gta6-mod-pack.v1 manifest at the repository root. A release ZIP is not required. Nothing is selected initially.
+
+Select only the components you want. Expand Details and files, check the game build and prerequisites, then Review selection. Resolve missing VISE or PromptHub requirements before installing. ModVI uses the folder containing the runner executable as the base for bin paths. Custom Radio music stays outside deployment. Downloads are pinned to the reviewed commit. Hashes verify consistency with the manifest, not the trustworthiness of code.
+
+Use Group by collection to switch Library layouts. Browse collection adds more components. Each has independent enable, disable, pin, history and removal controls. A shared managed helper stays while another enabled component needs it. External VISE files are never taken over by the collection.
+
+Use Updates → Check mods and VISE to compare installed components by version and file hashes. A changed file can warrant review even if the author kept the same version number. Review the catalog again and approve the components to update. Roll back through Versions. No newly added component is selected automatically.
+
+If a patched component identifies an already managed GitHub original, ModVI can store it as an alternate build. Open the original’s Personal builds tab to switch. Untracked or conflicting binaries must be resolved separately. A local build of a component must contain only that component’s files in their original layout.
+
 ## VISE and native play
 
 Use Frameworks → Recheck to inspect core files. Review the runner path and back up the runner before installation. A partial installation or unexpected proxy needs inspection. Compare against the official bundle before retrying.

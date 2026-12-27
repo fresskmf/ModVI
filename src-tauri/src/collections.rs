@@ -61,9 +61,21 @@ fn parse(data: &[u8], repo: String, commit: String) -> Result<Catalog> {
     if cat.schema != "gta6-mod-pack.v1" || cat.mods.is_empty() || cat.mods.len() > 256 {
         return Err("Unsupported collection format or size.".into());
     }
+    if cat
+        .requires
+        .get("vise_min_version")
+        .is_some_and(|v| !v.is_string())
+        || cat
+            .requires
+            .get("vise_required_plugins")
+            .is_some_and(|v| !v.is_array())
+    {
+        return Err("Invalid collection prerequisites.".into());
+    }
     let mut ids = HashSet::new();
     for m in &cat.mods {
-        if !safe(&m.id)
+        if m.upstream.get("repo").is_some_and(|s| !s.is_string())
+            || !safe(&m.id)
             || !ids.insert(m.id.to_lowercase())
             || m.name.trim().is_empty()
             || m.version.trim().is_empty()
@@ -202,6 +214,22 @@ mod tests {
             data.iter().map(|b| b.files.len()).sum::<usize>()
         );
         assert_eq!(data.len(), ids.len());
+        if let Ok(dir) = std::env::var("MODVI_VISE_RUNNER") {
+            let mut status = c.clone();
+            check(&mut status, Path::new(&dir)).unwrap();
+            println!("Missing prerequisites: {:?}", status.missing);
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(root.join("vodka.exe"), []).unwrap();
+        crate::database(library.path()).unwrap();
+        crate::install::manage::install_components(root, library.path(), data).unwrap();
+        let entries =
+            crate::install::manage::logical_inventory(root.to_owned(), library.path().to_owned())
+                .unwrap();
+        assert_eq!(entries.len(), ids.len());
+        println!("{} isolated components, no execution", entries.len());
     }
 }
 
@@ -219,6 +247,7 @@ impl Origin {
     }
 }
 pub struct Bundle {
+    pub expected: Option<String>,
     pub origin: Origin,
     pub files: Payload,
 }
@@ -299,6 +328,17 @@ fn selected(cat: &Catalog, ids: &[String]) -> Result<Vec<Component>> {
         let mut paths = HashSet::new();
         for f in &m.files {
             if let Some(dest) = f.destination()? {
+                if f.preserve_if_exists
+                    && !matches!(
+                        dest.to_lowercase().rsplit('.').next(),
+                        Some("ini" | "cfg" | "toml" | "json")
+                    )
+                {
+                    return Err(format!(
+                        "Unsupported preservation requirement: {}",
+                        f.install_rel
+                    ));
+                }
                 if !paths.insert(dest.to_lowercase())
                     || cat
                         .preserve_paths_never_overwrite
@@ -341,6 +381,7 @@ fn download_selection(c: &Client, cat: &Catalog, ids: &[String]) -> Result<Vec<B
             files.push((f.pack_rel.clone(), data));
         }
         result.push(Bundle {
+            expected: None,
             origin: Origin {
                 repo: cat.repo.clone(),
                 commit: cat.commit.clone(),
@@ -359,21 +400,23 @@ pub async fn install_collection(
     link: String,
     revision: String,
     ids: Vec<String>,
+    expected: std::collections::BTreeMap<String, String>,
     runner: PathBuf,
     library: PathBuf,
 ) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let client = client()?;
         let mut cat = fetch(&client, &link, Some(&revision))?.ok_or("Catalog missing")?;
-        let bundles = download_selection(&client, &cat, &ids)?;
         check(&mut cat, &runner)?;
-        let prompt = bundles
-            .iter()
-            .any(|b| b.origin.component.requires_prompt_hub);
+        let prompt = selected(&cat, &ids)?.iter().any(|m| m.requires_prompt_hub);
         cat.missing
             .retain(|s| prompt || !s.starts_with("PromptHub"));
         if !cat.missing.is_empty() {
             return Err(format!("Missing prerequisites: {}", cat.missing.join(", ")));
+        }
+        let mut bundles = download_selection(&client, &cat, &ids)?;
+        for b in &mut bundles {
+            b.expected = expected.get(&b.origin.component.id).cloned();
         }
         crate::install::manage::install_components(&runner, &library, bundles)
     })

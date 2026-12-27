@@ -309,6 +309,57 @@ pub(crate) fn install_components(root: &Path, library: &Path, bundles: Vec<Bundl
     )
     .map(|_| ())
 }
+fn component_output(
+    base: &vault::Manifest,
+    original: &Payload,
+) -> Result<(vault::Manifest, Payload)> {
+    let mut manifest = vault::Manifest::default();
+    manifest.analysis = base.analysis.clone();
+    let mut data = vec![];
+    let mut seen = HashSet::new();
+    for (name, bytes) in original {
+        let dest = base
+            .items
+            .values()
+            .filter_map(|item| item.destination.as_ref())
+            .find(|key| {
+                let path = analysis::location(key);
+                let suffix = path.split_once('/').unwrap().1;
+                name == &path
+                    || name == suffix
+                    || name == &format!("bin/{path}")
+                    || name == &format!("pack/bin/{path}")
+            })
+            .ok_or_else(|| {
+                format!("Unexpected build file {name}. Package only this component’s output.")
+            })?;
+        if !seen.insert(dest.clone()) {
+            return Err("Duplicate build path".into());
+        }
+        manifest.items.insert(
+            name.clone(),
+            vault::Item {
+                hash: digest(bytes),
+                bytes: bytes.len(),
+                kind: vault::category(name).into(),
+                destination: Some(dest.clone()),
+                selectable: false,
+            },
+        );
+        data.push((dest.clone(), bytes.clone()));
+    }
+    if base
+        .items
+        .values()
+        .filter_map(|i| i.destination.as_ref())
+        .any(|k| !config(k) && !seen.contains(k))
+    {
+        return Err(
+            "The personal build is missing component files. Match the original paths.".into(),
+        );
+    }
+    Ok((manifest, data))
+}
 fn add_components(
     root: &Path,
     library: &Path,
@@ -322,8 +373,68 @@ fn add_components(
         let info = bundle.origin;
         let id = info.key();
         let part = &info.component;
-        if lib.mods.contains_key(&id) {
-            return Err(format!("{} is already in your Library.", part.name));
+        let expected = bundle.expected.as_deref();
+        let variant = expected.and_then(|s| s.strip_prefix("variant:"));
+        if let Some(m) = lib.mods.get(&id) {
+            let old = m
+                .manifest
+                .collection
+                .as_ref()
+                .ok_or("Original collection metadata unavailable")?;
+            if expected != Some(old.commit.as_str())
+                || info.commit == old.commit
+                || m.pin
+                || m.official.is_some()
+                || m.next.is_some()
+            {
+                return Err(format!(
+                    "{} changed, is pinned or uses another build. Reopen the collection.",
+                    m.name
+                ));
+            }
+            if crate::github::relation(&old.component.version, &part.version) == "older" {
+                return Err("Use rollback history for older versions.".into());
+            }
+            if old.component.version == part.version
+                && old
+                    .component
+                    .files
+                    .iter()
+                    .map(|f| (&f.install_rel, &f.sha256))
+                    .collect::<BTreeMap<_, _>>()
+                    == part
+                        .files
+                        .iter()
+                        .map(|f| (&f.install_rel, &f.sha256))
+                        .collect::<BTreeMap<_, _>>()
+            {
+                return Err("Selected component is unchanged.".into());
+            }
+        } else if let Some(target) = variant {
+            let m = lib
+                .mods
+                .get(target)
+                .ok_or("Original package no longer installed")?;
+            let upstream = part.upstream["repo"].as_str().ok_or("Missing upstream")?;
+            let source = m
+                .source
+                .split(" · ")
+                .next()
+                .unwrap_or("")
+                .split("/releases")
+                .next()
+                .unwrap_or("")
+                .trim_end_matches('/');
+            if m.pin
+                || m.official.is_some()
+                || m.next.is_some()
+                || !source.starts_with("https://github.com/")
+                || !source.eq_ignore_ascii_case(upstream.trim_end_matches('/'))
+            {
+                return Err("Resolve the original package and review this build again.".into());
+            }
+        } else if expected.is_some() {
+            return Err("Component no longer installed. Review again.".into());
         }
         let source = format!(
             "Collection · {} · {} @ {}",
@@ -351,7 +462,7 @@ fn add_components(
             if let Some(key) = &destination {
                 crate::ownership::protect(&claims, std::iter::once(key))?;
                 let mut selected = hash.clone();
-                if !before.contains_key(key) {
+                if !before.contains_key(key) && variant.is_none() {
                     if let Some(existing) = read(root, key)? {
                         if config(key) {
                             selected = store(db, &existing)?;
@@ -380,6 +491,43 @@ fn add_components(
         }
         manifest.collection = Some(info.clone());
         vault::save(library, &source, &manifest, &bundle.files)?;
+        if let Some(target) = variant {
+            let original = lib.mods.get_mut(target).unwrap();
+            if !files
+                .keys()
+                .any(|k| original.files.contains_key(k) && !config(k))
+            {
+                return Err(
+                    "No shared upstream runtime file. Review this variant manually.".into(),
+                );
+            }
+            if original.builds.iter().any(|b| b.source == source) {
+                return Err("This build is already saved.".into());
+            }
+            original.builds.insert(
+                0,
+                Version {
+                    source,
+                    manifest,
+                    files,
+                },
+            );
+            continue;
+        }
+        if let Some(m) = lib.mods.get_mut(&id) {
+            m.name = part.name.clone();
+            m.previous_settings.clear();
+            m.parked.retain(|k| files.contains_key(k));
+            swap_version(
+                m,
+                Version {
+                    source,
+                    manifest,
+                    files,
+                },
+            );
+            continue;
+        }
         lib.mods.insert(
             id,
             Mod {
@@ -1025,8 +1173,17 @@ fn run_inner(
             }
             let mut files = Files::new();
             let original = local(&path)?;
-            let (mut manifest, data) =
-                vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?;
+            let base = m
+                .official
+                .as_ref()
+                .map(|v| &v.manifest)
+                .unwrap_or(&m.manifest);
+            let from_collection = base.collection.is_some();
+            let (mut manifest, data) = if from_collection {
+                component_output(base, &original)?
+            } else {
+                vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?
+            };
             if manifest.analysis.external_only
                 || manifest.analysis.plugin != m.manifest.analysis.plugin
             {
@@ -1044,10 +1201,17 @@ fn run_inner(
             let fingerprint = digest(&serde_json::to_vec(&files).map_err(err)?);
             let source = format!("Personal · {}", &fingerprint[..10]);
             let build_label = format!("{} · {}", m.name, source.split(" · ").nth(1).unwrap());
-            manifest.folder =
+            manifest.folder = if from_collection {
+                format!(
+                    "packages/mod-personal-{}/v-{}",
+                    &digest(id.as_bytes())[..20],
+                    &fingerprint[..20]
+                )
+            } else {
                 vault::plan(&build_label, &original, "", &m.manifest.prefix, &[], &[])?
                     .0
-                    .folder;
+                    .folder
+            };
             vault::save(library, &build_label, &manifest, &original)?;
             if let Some(old) = m.fork.clone() {
                 if old.source != source && !m.builds.iter().any(|b| b.source == old.source) {
@@ -1331,7 +1495,13 @@ fn run_inner(
         }
     }
     if action != "list" {
-        let label = lib.mods.get(id).map(|m| m.name.as_str()).unwrap_or(id);
+        let label = lib.mods.get(id).map(|m| m.name.as_str()).unwrap_or(
+            if action == "Install collection" {
+                "Selected components"
+            } else {
+                id
+            },
+        );
         lib.activity.insert(0,json!({"time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(err)?.as_secs(),"text":format!("{} · {}",action,label)}));
         lib.activity.truncate(80);
     }
@@ -1402,6 +1572,7 @@ mod tests {
             upstream: Value::Null,
         };
         Bundle {
+            expected: None,
             origin: Origin {
                 repo: "author/catalog".into(),
                 commit: digest(version.as_bytes())[..40].into(),
@@ -1468,6 +1639,111 @@ mod tests {
         op("remove", &id);
         assert!(!root.join("scripts/lib/shared.luau").exists());
         assert!(root.join("plugins/opt.asi").exists());
+    }
+    #[test]
+    fn collection_updates_preserve_settings_and_pins() {
+        let (r, l) = setup();
+        let root = r.path();
+        let library = l.path();
+        let first = component(
+            "one",
+            "1.0",
+            &[
+                ("plugins/a.asi", b"original"),
+                ("plugins/a.ini", b"my settings"),
+            ],
+        );
+        let id = first.origin.key();
+        let commit = first.origin.commit.clone();
+        install_components(root, library, vec![first]).unwrap();
+        let update = || {
+            let mut b = component(
+                "one",
+                "2.0",
+                &[("plugins/a.asi", b"new"), ("plugins/a.ini", b"default")],
+            );
+            b.expected = Some(commit.clone());
+            install_components(root, library, vec![b])
+        };
+        let op = |a: &str, v| run(root, library, a, &id, v).unwrap();
+        op("pin", Value::Null);
+        assert!(update().is_err());
+        op("pin", Value::Null);
+        run(root, library, "snapshot", "Before update", Value::Null).unwrap();
+        update().unwrap();
+        assert!(update().is_err());
+        assert_eq!(fs::read(root.join("plugins/a.asi")).unwrap(), b"new");
+        assert_eq!(
+            fs::read(root.join("plugins/a.ini")).unwrap(),
+            b"my settings"
+        );
+        run(root, library, "switch", "Before update", Value::Null).unwrap();
+        assert_eq!(fs::read(root.join("plugins/a.asi")).unwrap(), b"original");
+        run(root, library, "switch", "Previous", Value::Null).unwrap();
+        assert_eq!(fs::read(root.join("plugins/a.asi")).unwrap(), b"new");
+        op("rollback", json!(0));
+        assert_eq!(fs::read(root.join("plugins/a.asi")).unwrap(), b"original");
+        assert_eq!(
+            op("list", Value::Null)["mods"][&id]["manifest"]["collection"]["commit"],
+            commit
+        );
+    }
+    #[test]
+    fn script_personal_output() {
+        let (r, l) = setup();
+        let out = tempfile::tempdir().unwrap();
+        let comp = component("one", "1.0", &[("scripts/demo.luau", b"official")]);
+        let id = comp.origin.key();
+        install_components(r.path(), l.path(), vec![comp]).unwrap();
+        let run_action = |action: &str, arg| run(r.path(), l.path(), action, &id, arg);
+        fs::write(out.path().join("demo.luau"), b"mine").unwrap();
+        run_action("linkDev", json!(out.path())).unwrap();
+        run_action("switchBuild", json!("fork")).unwrap();
+        assert_eq!(
+            fs::read(r.path().join("scripts/demo.luau")).unwrap(),
+            b"mine"
+        );
+        run_action("switchBuild", json!("official")).unwrap();
+        assert_eq!(
+            fs::read(r.path().join("scripts/demo.luau")).unwrap(),
+            b"official"
+        );
+    }
+    #[test]
+    fn collection_variant_keeps_original() {
+        let (r, l) = setup();
+        let root = r.path();
+        let library = l.path();
+        let original = Pending::default();
+        prepare(
+            &original,
+            root.into(),
+            library.into(),
+            "https://github.com/upstream/demo · 1.0".into(),
+            vec![("package/plugins/demo.asi".into(), b"original".to_vec())],
+        )
+        .unwrap();
+        apply(original.0.lock().unwrap().take().unwrap()).unwrap();
+        let state = run(root, library, "list", "", Value::Null).unwrap();
+        let id = state["mods"].as_object().unwrap().keys().next().unwrap();
+        let mut alt = component("patched", "1.1", &[("plugins/demo.asi", b"patched")]);
+        alt.expected = Some(format!("variant:{id}"));
+        alt.origin.component.upstream = json!({"repo":"https://github.com/upstream/demo"});
+        install_components(root, library, vec![alt]).unwrap();
+        let path = root.join("plugins/demo.asi");
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        let row = run(root, library, "list", id, Value::Null).unwrap();
+        run(
+            root,
+            library,
+            "switchBuild",
+            id,
+            row["mods"][id]["builds"][0]["source"].clone(),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"patched");
+        run(root, library, "switchBuild", id, json!("official")).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"original");
     }
     #[test]
     fn collection_collision_is_atomic() {

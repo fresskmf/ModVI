@@ -60,7 +60,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  function dismiss(){if(!busy){void invoke("discard");close()}}
  async function run(label:string,task:()=>Promise<void>){
    setError("");setBusy(label);
-   try{await task()}catch(e){const message=String(e);if(message==="guided:vise"){guideFor("vise")}else setError(message)}finally{setBusy("")}
+   try{await task()}catch(e){dialog.current?.scrollTo(0,0);const message=String(e);if(message==="guided:vise"){guideFor("vise")}else setError(message)}finally{setBusy("")}
  }
  function inspect(folder:boolean){
    void run("Inspecting package…",async()=>{
@@ -82,7 +82,12 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
      if(direct){setPreview(await invoke<Preview>("zip_link",{runner,library,link:link.trim()}));return}
      setRelease(undefined);
      if(!link.includes("/releases/")){
-       const found=await invoke<Catalog|null>("collection_catalog",{link:link.trim(),runner}).catch(()=>null);
+       const found=await invoke<Catalog|null>("collection_catalog",{link:link.trim(),runner}).catch(async e=>{
+         const fallback=await invoke<Release>("github_release",{link:link.trim()}).catch(()=>null);
+         if(!fallback)throw e;
+         setRelease(fallback);return undefined
+       });
+       if(found===undefined)return;
        if(found){setCatalog(found);return}
      }
      setRelease(await invoke<Release>("github_release",{link:link.trim()}));
@@ -98,8 +103,8 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  <button aria-label="Close" disabled={!!busy} onClick={dismiss}><X/></button></div>
  {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
  <fieldset disabled={!!busy}>
- {catalog?<Collection runner={runner} library={library} install={ids=>void run("Verifying selected files and installing…",async()=>{
-   await invoke("install_collection",{runner,library,link:"https://github.com/"+catalog.repo,revision:catalog.commit,ids});
+ {catalog?<Collection runner={runner} library={library} install={(ids,expected)=>void run("Verifying selected files and installing…",async()=>{
+   await invoke("install_collection",{runner,library,link:"https://github.com/"+catalog.repo,revision:catalog.commit,ids,expected});
    await refresh();close()
  })} catalog={catalog} back={()=>setCatalog(undefined)}/>:setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
  <p>{done.files.some(f=>f.startsWith(":plugins/"))?"Check your plugin loader.":"Check the native mod switches in the launcher."} In-game loading is still unverified.</p>

@@ -21,6 +21,15 @@ await p.addInitScript(()=>{
  if(cmd==="framework_status")return {verified:true,installed:"v1.1.0",total:3,missing:[],dependents:[]};
  if(cmd==="app_update_status")return {version:"0.9.99",notes:"Test",trusted:true};
  if(cmd==="check_release")return {tag_name:"v2.0",relation:"newer",assets:[],checkedAt:1234};
+ if(cmd==="collection_catalog")return window.catalog={repo:"example/pack",commit:"1".repeat(40),pack_version:"1.0",missing:[],requires:{},mods:["a","b"].map(id=>({id,name:"Option "+id,optional_synergies:[],hotkeys:[],summary:"Optional",category:"Sample",version:"1.0",files:[{install_rel:"bin/scripts/"+id+".luau",pack_rel:"pack/bin/scripts/"+id+".luau",sha256:"f".repeat(64)}]}))};
+ if(cmd==="install_collection"){
+   window.selection=args;
+   return;
+ }
+ if(cmd==="manage"&&window.selection){
+   const origin={repo:"example/pack",component:window.catalog.mods[0],commit:window.catalog.commit,total:2,pack_version:"1.0"};
+   return {mods:{"collection:example/pack/a":{name:"Option a",files:{":scripts/a.luau":"f"},parked:[],history:[],builds:[],source:"Collection · 1.0",manifest:{collection:origin,items:{}}}},activity:[],issues:{},interrupted:[],profiles:{},profile:"Default"};
+ }
  if(cmd==="manage")return {mods:{demo:{name:"Demo Motel",files:{"motel.dll":"a"},parked:[],history:[],builds:[],source:"https://github.com/example/demo · v1.0",previous_settings:{}}},activity:[],issues:{},interrupted:[],profiles:{},profile:"Default"};
  return [];
  }};
@@ -76,6 +85,29 @@ await p.getByText("Demo Motel",{exact:true}).first().waitFor();
 await nav("Inventory");
 await click("View Frameworks");
 await p.getByRole("heading",{name:"Frameworks",exact:true}).waitFor();
+await click("+ Add mod");
+await click("Import from GitHub");
+await p.getByLabel("GitHub repository or release URL").fill("https://github.com/example/pack");
+await click("Find collection or release");
+await p.getByText("Option b").waitFor();
+assert.equal(await p.locator(".collection input:checked").count(),0);
+await p.locator(".collection article").first().getByRole("checkbox").check();
+await click("Review selection");
+assert.equal(await p.locator(".collection article").count(),1);
+assert(await p.getByRole("button",{name:"Download, verify and install"}).isDisabled());
+await p.getByLabel(/I trust these files/).check();
+await click("Download, verify and install");
+await p.locator("dialog").waitFor({state:"detached"});
+const selected=await p.evaluate(()=>window.selection);
+assert.deepEqual(selected.ids,["a"]);
+assert.equal(selected.revision,"1".repeat(40));
+await click("Browse collection");
+await p.getByText("Installed",{exact:true}).first().waitFor();
+assert(await p.locator(".collection article").first().getByRole("checkbox").isDisabled());
+assert.equal(await p.locator(".collection input:checked").count(),0);
+await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
+await click("Group by collection");
+assert.equal(await p.locator(".collectionHead").count(),0);
 assert.deepEqual(errors,[]);console.log('UI smoke passed');
 } catch(e){console.log(e.message);process.exitCode=1}finally{await browser.close()}
 })()

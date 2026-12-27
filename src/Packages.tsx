@@ -1,5 +1,6 @@
 import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,History,Layers,Plus,SlidersHorizontal,PackageCheck,ArrowLeft,ChevronRight,Star,Search,LayoutGrid,List,Table2,RefreshCw,GitFork,FileText} from "lucide-react";
-import {openCollection} from "./Collection";
+import {updateLabel} from "./compareCollection";
+import {openCollection,type Catalog} from "./Collection";
 import {Fragment,useEffect,useState,useRef} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
@@ -108,6 +109,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  }catch(e){setError(String(e))}
  }
  const [selected,pick]=useState<string[]>([]);
+ const [catalogChecks,catalogResult]=useState<Record<string,string>>({});
  const [checks,check]=useState<Record<string,Release|string>>({});
  const mods=Object.entries(model.mods);
  const [grouped,groupCollections]=useState(localStorage.getItem("modvi.groupCollections")!=="off");
@@ -126,9 +128,27 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const force=useRef(0);
  useEffect(()=>{let active=true;
  const manual=refreshId!==force.current;force.current=refreshId;
- check({});checkedAt("");
+ check({});catalogResult({});checkedAt("");
  if(!refreshId&&localStorage.getItem("modvi.modChecks")==="off"){checkedAt("Automatic checks off");return}
+ const catalogs=new Map<string,Promise<Catalog>>();
  const requests=[];for(const [id,m] of mods){
+ const part=collectionOf(m);
+ if(part&&!m.pin&&!m.official){
+   let lookup=catalogs.get(part.repo);
+   if(!lookup){
+     lookup=invoke<Catalog|null>("collection_catalog",{link:"https://github.com/"+part.repo,runner}).then(c=>{if(!c)throw Error("Collection manifest unavailable");return c});
+     catalogs.set(part.repo,lookup)
+   }
+   requests.push(lookup.then(c=>{
+     const label=updateLabel(part,c);
+     if(active){
+       catalogResult(old=>({...old,[id]:label||"Up to date"}));
+       publish(scope,"collection:"+id,label?[{id:label,title:m.name+" · "+label,page:"Updates"}]:[]);
+     }
+     return {checkedAt:Date.now()}
+   }).catch(e=>{if(active)catalogResult(old=>({...old,[id]:"Check failed · "+String(e)}));throw e}));
+   continue;
+ }
  const upstream=m.official?.source||m.source;if(!upstream.startsWith("https://github.com/")||m.pin)continue;
  const link=upstream.split(" · ")[0].split("/releases")[0];
  requests.push(checkRelease(link,upstream.split(" · ")[1]||"",m.beta,manual)
@@ -152,6 +172,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const visible=mods.filter(([id,m])=>{
  const release=checks[id],origin=m.official?.source||m.source;
  if(changes)return !!model.issues[id];
+ if(updates&&collectionOf(m)&&!m.official)return !!catalogChecks[id]&&catalogChecks[id]!=="Up to date";
  if(updates)return !!m.next||(!m.pin&&origin.startsWith("https://github.com/")&&(!release||typeof release==="string"||["newer","review"].includes(release.relation)));
  return [m.name,m.source].join(" ").toLowerCase().includes(filter.toLowerCase())&&(group==="All"||(group==="Favorites"&&stars.includes(runner+"|"+id))||(group==="My Forks"&&!!(m.fork||m.official))||(group==="Disabled"&&m.disabled));
  }).sort(([,x],[,y])=>x.name.localeCompare(y.name));
@@ -163,6 +184,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const result=await invoke<Model>("manage",{runner,library,action,id,arg});
  if(action==="list"){
    setModel(result);
+   prune(scope,"collection:",Object.entries(result.mods).filter(([,m])=>collectionOf(m)&&!m.pin&&!m.official).map(([id])=>"collection:"+id));
    prune(scope,"mod:",Object.entries(result.mods).filter(([,m])=>!m.pin&&(m.official?.source||m.source).startsWith("https://github.com/")).map(([id])=>"mod:"+id));
    publish(scope,"changes",[
     ...Object.entries(result.issues).map(([id,files])=>({id:JSON.stringify([id,files]),page:"Changes" as const,title:(result.mods[id]?.name||id)+" · "+files.length+" file changes to review"})),
@@ -207,7 +229,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <div className="modTitle"><Artwork key={id} mod={m} id={runner+id}/><div><small>{status(id,m)} · {m.official?"Personal build":m.manifest?.analysis?.method||"Native mod"}</small><h1>{m.name}</h1><span>{m.source.split(" · ")[1]||"Local version"} · {Object.keys(m.files).length} files</span></div>{favoriteButton(id)}{toggle(id,m)}</div>
  <div className="modTabs" aria-label="Mod sections">{["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
  <aside className="tabBody">
- {tab==="Dependencies"&&<Dependencies source={m.source} manifest={m.manifest} runner={runner}/>}
+ {tab==="Dependencies"&&(origin?<aside className="workCard"><h2>Collection requirements</h2><p>VISE · Verify core files and required plugins in Frameworks.</p>{origin.component.requires_prompt_hub&&<p>Requires scripts/lib/prompt_hub.luau and prompt_helpers.luau from VISE.</p>}{origin.component.optional_synergies.length>0&&<p>Optional companions · {origin.component.optional_synergies.join(", ")}</p>}<button onClick={()=>openCollection(origin.repo)}>Check latest requirements</button></aside>:<Dependencies source={m.source} manifest={m.manifest} runner={runner}/>)}
  {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}
  {tab==="Overview"&&<><h2>Installation</h2>
  {origin&&<aside className="workCard"><h3>{origin.repo}</h3><p>{origin.component.summary}</p><small>Collection {origin.pack_version} · {origin.commit.slice(0,10)}</small><button onClick={()=>openCollection(origin.repo)}>Browse collection</button></aside>}
@@ -220,7 +242,8 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <button onClick={()=>run("restore",id,null,"Restore backed up files over external changes?")}>Restore files</button></div></div>}
  {!model.issues[id]&&<p>Managed files match the saved setup. In-game loading is unverified.</p>}
  </>}
- {tab==="Release notes"&&<><h2>Release notes</h2><Documents {...docProps} kind="changes"/>{typeof release==="string"?<p>{release}</p>:release?<><h3>{release.tag_name}</h3><p className="notes">{release.body||"The author did not include release notes."}</p><button onClick={()=>setTab("Versions")}>Review versions <ChevronRight/></button></>:<p>{m.pin?"Automatic checks are paused for this pinned version.":m.next?"An update is staged. Review it in Versions.":m.source.startsWith("https://github.com/")?m.pin?"Version pinned":lastCheck==="Automatic checks off"?"Use Check mods and VISE in Updates.":"Checking GitHub…":"No GitHub release is linked to this build."}</p>}</>}
+ {tab==="Release notes"&&origin&&<aside className="workCard"><h2>{origin.component.version} · {origin.repo}</h2><p>{origin.component.summary}</p><code>{origin.commit}</code><button onClick={()=>setTab("Versions")}>Review versions</button></aside>}
+ {tab==="Release notes"&&!origin&&<><h2>Release notes</h2><Documents {...docProps} kind="changes"/>{typeof release==="string"?<p>{release}</p>:release?<><h3>{release.tag_name}</h3><p className="notes">{release.body||"The author did not include release notes."}</p><button onClick={()=>setTab("Versions")}>Review versions <ChevronRight/></button></>:<p>{m.pin?"Automatic checks are paused for this pinned version.":m.next?"An update is staged. Review it in Versions.":m.source.startsWith("https://github.com/")?m.pin?"Version pinned":lastCheck==="Automatic checks off"?"Use Check mods and VISE in Updates.":"Checking GitHub…":"No GitHub release is linked to this build."}</p>}</>}
  {tab==="Files"&&<><Archive key={id} {...docProps} refresh={refresh}/><h2 style={{marginTop:24}}>Managed files · {Object.keys(m.files).length}</h2><p>{runner}{origin?"":m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{origin?destination(f):f.replace(/^:plugins\//,"")}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
  {tab==="Settings"&&<><h2>Configuration</h2>
   <div className="actions">{Object.keys(m.files).filter(f=>/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)).map(f=><button key={f} disabled={!!model.issues[id]} onClick={()=>openSettings(id,f)}>Edit {destination(f)}</button>)}</div>
@@ -234,8 +257,9 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {tab==="Versions"&&<><h2>Version management</h2>
   <div className="actions">
  <button onClick={()=>run("pin",id)}>{m.pin?"Unpin":"Pin version"}</button>
- <button onClick={()=>run("beta",id)}>{m.beta?"Include prereleases":"Stable releases"}</button>
+ {!origin&&<button onClick={()=>run("beta",id)}>{m.beta?"Include prereleases":"Stable releases"}</button>}
  <label>Versions to keep <select value={m.retain||3} onChange={e=>run("retain",id,Number(e.target.value),"Change retention? Review cleanup separately in Changes.")}>{[1,2,3,5,10,20].map(n=><option key={n}>{n}</option>)}</select></label></div>
+  {origin&&<aside className="workCard"><h3>{origin.repo}</h3><p>{m.pin?"Pinned":m.official?"Personal build active":catalogChecks[id]||"Check the collection for updates"}</p><code>{origin.commit}</code><button onClick={()=>openCollection(origin.repo)}>Review collection</button></aside>}
   {checks[id]&&(()=>{const r=checks[id];if(typeof r==="string")return <p>{r}</p>;
  if(m.next)return null;if(r.relation==="current"||r.relation==="older")return <small>{labelFor(r)} · {r.tag_name}</small>;
  return <details open><summary>Upstream release · {r.tag_name}</summary>
@@ -252,12 +276,13 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {m.official&&<small>Restore the original to manage official versions.</small>}
  </>}
  {tab==="Personal builds"&&<><h2>Personal builds</h2>
-  <p>Choose only your packaged output. Linking makes a preview copy.</p>
+  {m.builds.filter(b=>b.manifest?.collection&&b.source!==m.source).map(b=><button key={b.source} disabled={m.pin} onClick={()=>run("switchBuild",id,b.source,"Switch to the collection variant and retain the original?")}>Use {b.manifest?.collection?.component.name} · {b.manifest?.collection?.component.version}</button>)}
+ <p>Choose only your packaged output. Linking makes a preview copy.{origin&&" Include only this component’s runtime files with the original relative paths."}</p>
  <button onClick={async()=>{try{const path=await invoke<string|null>("build_folder");if(path)await run("linkDev",id,path)}catch(e){setError(String(e))}}}>Link folder</button>
  {m.fork&&<><code>{m.dev}</code><button onClick={()=>run("linkDev",id,m.dev)}>Refresh preview</button>
  {Object.entries(m.fork.files).map(([f,h])=><code key={f}>{m.files[f]===h?"Same":m.files[f]?"Changed":"New"} · {f}</code>)}
  <p>{m.fork.source}</p><button disabled={m.pin} onClick={()=>run("switchBuild",id,"fork","Use this trusted personal build with its own settings?")}>Use personal build</button>
- {m.builds.filter(b=>b.source!==m.fork?.source&&b.source!==m.source).map(b=><button key={b.source} disabled={m.pin} onClick={()=>run("switchBuild",id,b.source,"Restore this personal build and its settings?")}>Restore {b.source}</button>)}</>}
+ {m.builds.filter(b=>!b.manifest?.collection&&b.source!==m.fork?.source&&b.source!==m.source).map(b=><button key={b.source} disabled={m.pin} onClick={()=>run("switchBuild",id,b.source,"Restore this personal build and its settings?")}>Restore {b.source}</button>)}</>}
  {m.official&&<button onClick={()=>run("switchBuild",id,"official","Restore the original package?")}>Restore original</button>}</>}
  </aside></div>:<>
  <div className="line"><h1>{page}</h1><button onClick={()=>void refresh()}><RefreshCw/> Rescan</button></div>
@@ -304,7 +329,8 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {visible.map(([key,mod],index)=>{
  const result=checks[key],source=mod.source.split(" · "),version=source[1]||"Local";
  const newer=home&&result&&typeof result!=="string"&&result.relation==="newer"&&!mod.pin&&!model.issues[key]&&!mod.next;
- const state=updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?(mod.official?"Upstream · ":"")+labelFor(result):lastCheck==="Automatic checks off"?"Not checked":"Checking…"):newer?(mod.official?"Upstream update":mod.disabled?"Disabled · Update":"Update available"):status(key,mod);
+ const catalogChange=catalogChecks[key]&&catalogChecks[key]!=="Up to date";
+ const state=catalogChange&&!model.issues[key]?catalogChecks[key].startsWith("Check failed")?"Check failed":"Review collection":updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?(mod.official?"Upstream · ":"")+labelFor(result):lastCheck==="Automatic checks off"?"Not checked":"Checking…"):newer?(mod.official?"Upstream update":mod.disabled?"Disabled · Update":"Update available"):status(key,mod);
  const part=collectionOf(mod);
  return <Fragment key={key}>
  {home&&grouped&&part&&(index===0||repoOf(visible[index-1][1])!==part.repo)&&<div className="collectionHead">
@@ -312,11 +338,11 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <small>{mods.filter(([,m])=>repoOf(m)===part.repo).length} installed · {part.total} at import</small>
  <button onClick={()=>openCollection(part.repo)}>Browse collection <ChevronRight/></button></div>}
  <article className="mini">
- <button className="openMod" data-mod={key} aria-label={"Open "+mod.name} onClick={()=>openMod(key,updates||newer?"Versions":group==="My Forks"&&home?"Personal builds":"Overview")}>
+ <button className="openMod" data-mod={key} aria-label={"Open "+mod.name} onClick={()=>openMod(key,updates||newer||catalogChange?"Versions":group==="My Forks"&&home?"Personal builds":"Overview")}>
  {(!home||view!=="Table")&&<Artwork mod={mod} id={runner+key}/>}
  <span className="miniName"><strong title={mod.name}>{mod.name}</strong><small>{changes?model.issues[key].length+" file discrepancies":updates?"Installed · "+version:mod.official?"Personal build":part?part.repo:source[0].startsWith("https://github.com/")?source[0].split("/")[3]:"Local package"}</small></span>
  {home&&<span className="miniVersion">{version}</span>}
- <span className={"pill "+(state==="Deployed"?"ok":newer||model.issues[key]?"attention":"")}>{state}</span>
+ <span className={"pill "+(state==="Deployed"?"ok":newer||catalogChange||model.issues[key]?"attention":"")}>{state}</span>
  {!home&&<ChevronRight/>}</button>
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
  </article></Fragment>})}</div>}
