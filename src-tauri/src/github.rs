@@ -227,10 +227,7 @@ pub fn release_files(repo: &str, tag: &str, id: u64) -> Result<(String, Payload)
         .iter()
         .find(|a| a.id == id && release.tag_name == tag)
         .ok_or("Release changed")?;
-    Ok((
-        format!("{repo} · {tag} · {}", a.name),
-        crate::install::layout(download(a)?)?,
-    ))
+    Ok((format!("{repo} · {tag} · {}", a.name), download(a)?))
 }
 #[cfg(test)]
 mod tests {

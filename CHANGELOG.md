@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.9 — Isolated packages and selective deployment
+
+- Retain original imports in the selected library with a per-version manifest. Copy runtime files into the runner and keep recognized documentation, licenses and source in the library by default.
+- Review paths, customize the package root or destination and override file inclusion. Preserve the same choices for staged GitHub updates.
+- Offer opt-in migration for older managed packages under Files. Review the plan and keep required notices before applying. A rollback entry retains the prior layout.
+- Inspect the original package, read bundled documents and switch Inventory between Physical and By mod. Share exact matching managed media assets and reject other conflicting destinations.
+- This is a pre-1.0 preview. The live gameplay acceptance checklist remains open.
+
 ## 0.9.8 — Frameworks layout
 
 Match the Library page width. Group VISE status, bundled compatibility and dependencies together. Open Core files to review the runner path and missing files. Align Keystone diagnostics and VISE controls in consistent action rows.

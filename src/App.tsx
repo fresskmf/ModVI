@@ -1,4 +1,5 @@
 import {getCurrentWebview} from "@tauri-apps/api/webview";
+import LogicalInventory from "./LogicalInventory";
 import Packages from "./Packages";
 import Frameworks from "./Frameworks";
 import AddMod from "./AddMod";
@@ -51,6 +52,8 @@ export default function App(){
  });return()=>{void off.then(fn=>fn())}},[runner,library,adding]); const [revision,bump]=useState(0);
  const key=(e:Entry)=>JSON.stringify([runner,e.path]);
  const marked=(e:Entry)=>stars.includes(key(e));
+ const [logical,group]=useState(pref("inventoryMode")==="logical");
+ const grouped=page==="Inventory"&&logical&&!!runner&&!!library;
  const all=demo?samples:entries;
  const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path,owner(e)].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
@@ -128,12 +131,12 @@ export default function App(){
    <button onClick={()=>navigate("Library")}><ArrowLeft/> Return to library</button></section>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
    <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
-   <div className="tools">{page==="Inventory"&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
+   <div className="tools">{page==="Inventory"&&runner&&library&&<div className="switch">{["Physical","By mod"].map((v,j)=><button key={v} aria-pressed={logical===!!j} onClick={()=>{group(!!j);save("inventoryMode",j?"logical":"physical")}}>{v}</button>)}</div>}{page==="Inventory"&&!grouped&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
    <div className="push"/>
    <label><Search/><input aria-label="Search" placeholder={demo?"Search library":"Find file or mod"} value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
-   <div className="switch">{[["List",List],["Grid",LayoutGrid],["Table",Table2]].map(([v,Icon])=><button key={String(v)} aria-label={String(v)} title={String(v)} aria-pressed={view===v} onClick={()=>{setView(String(v));save("view",String(v))}}><Icon/></button>)}</div>
+   {!grouped&&<div className="switch">{[["List",List],["Grid",LayoutGrid],["Table",Table2]].map(([v,Icon])=><button key={String(v)} aria-label={String(v)} title={String(v)} aria-pressed={view===v} onClick={()=>{setView(String(v));save("view",String(v))}}><Icon/></button>)}</div>}
    {!demo&&<button disabled={busy} aria-label="Rescan" title="Rescan" onClick={refresh}><RefreshCw/></button>}</div>
-   <div className="body"><section className={view}>{rows.map(e=><div className="inventoryRow" key={e.path}><button className="row" aria-pressed={item===e} onClick={()=>select(e.path)}><Art item={e}/><div className="name"><b>{label(e)}</b><small>{e.kind}</small>{!demo&&<span className={e.owner?"byMod":"byMod untracked"}>{owner(e)}</span>}</div>{marked(e)&&<Star/>}<small>{e.version??bytes(e.size)}</small></button>{!demo&&reveal(e)}</div>)}
-   {!rows.length&&<p>{busy?"Reading folders…":error?"Check the folder settings.":query?"No matches.":page==="Favorites"?"Star an item in the library to keep it here.":"No supported plugin files found."}</p>}</section>{panel}</div></>}
+   {grouped?<LogicalInventory runner={runner} library={library} query={query} revision={revision} entries={entries} reveal={path=>reveal({path,kind:"",size:0})}/>:<div className="body"><section className={view}>{rows.map(e=><div className="inventoryRow" key={e.path}><button className="row" aria-pressed={item===e} onClick={()=>select(e.path)}><Art item={e}/><div className="name"><b>{label(e)}</b><small>{e.kind}</small>{!demo&&<span className={e.owner?"byMod":"byMod untracked"}>{owner(e)}</span>}</div>{marked(e)&&<Star/>}<small>{e.version??bytes(e.size)}</small></button>{!demo&&reveal(e)}</div>)}
+   {!rows.length&&<p>{busy?"Reading folders…":error?"Check the folder settings.":query?"No matches.":page==="Favorites"?"Star an item in the library to keep it here.":"No supported plugin files found."}</p>}</section>{panel}</div>}</>}
    </main></div>
 }

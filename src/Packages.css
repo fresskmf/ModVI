@@ -189,3 +189,23 @@ aside .reveal{margin:12px 0;width:100%}
  .frameworkFacts{grid-template-columns:1fr}
  .frameworkFacts>*+*{border-left:0;border-top:1px solid var(--line)}
 }
+
+.logical{display:grid;gap:14px;min-width:0}
+.logical aside{overflow-wrap:anywhere}
+.groupHead,.groupHead b,.mapping>div{display:flex;align-items:center;gap:10px}
+.groupHead{justify-content:space-between;flex-wrap:wrap}
+.logical .groupHead button:first-child{background:transparent;padding-left:0;font-weight:600;font-size:16px;min-width:0;text-align:left}
+.logical .groupHead button:first-child svg:first-child,.manifestPanel b svg{color:var(--a)}
+.logical .groupHead button[aria-expanded=false] svg:last-child{transform:rotate(-90deg)}
+.logical .fileRow{padding:7px 0}
+.logical .fileRow:last-child{border:0}
+.logical .reveal{width:auto;margin:0;padding:6px 10px}
+.manifestPanel{min-width:0;padding:14px;background:#10151d;border-radius:12px;margin:12px 0;border:1px solid var(--line)}
+.mapping{max-height:260px;overflow:auto;margin:10px 0}
+.mapping>div{border-top:1px solid var(--line);padding:8px 0}
+.mapping code{color:#eff3fc}
+.mapping small{overflow-wrap:anywhere}
+.addmod .manifestPanel input[type=text]{width:100%;height:40px;margin:5px 0;padding:6px 10px;border:1px solid var(--line);border-radius:6px}
+.manifestPanel p{font-size:13px;color:var(--muted)}
+.docs article{margin:12px 0;padding:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:390px;overflow:auto;background:#111721;line-height:1.6;border-radius:10px}
+.docs button{overflow-wrap:anywhere}

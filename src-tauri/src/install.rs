@@ -2,6 +2,8 @@
 pub mod extras;
 #[path = "manage.rs"]
 pub mod manage;
+#[path = "vault.rs"]
+pub mod vault;
 use super::{database, err, library_file};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,9 @@ pub struct Receipt {
 }
 #[derive(Serialize)]
 pub struct Preview {
+    manifest: vault::Manifest,
+    shared: Vec<String>,
+    conflict: Option<String>,
     kept: Vec<Existing>,
     token: u64,
     receipt: Receipt,
@@ -45,6 +50,7 @@ fn snippet(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&bytes[..bytes.len().min(16384)]).into_owned()
 }
 struct Package {
+    original: Payload,
     preview: Preview,
     library: PathBuf,
     data: Payload,
@@ -161,7 +167,11 @@ fn local(src: &Path) -> Result<Payload> {
     }
     Ok(files)
 }
+#[cfg(test)]
 pub(crate) fn layout(files: Payload) -> Result<Payload> {
+    normalize(files).map(|(_, files)| files)
+}
+fn normalize(files: Payload) -> Result<(String, Payload)> {
     let mut roots = HashSet::new();
     for (p, _) in &files {
         let parts: Vec<_> = p.split('/').collect();
@@ -207,7 +217,7 @@ pub(crate) fn layout(files: Payload) -> Result<Payload> {
         return Err("Expected a native DLL or ASI at the root or inside mods/. Installer and VISE packages need separate setup.".into());
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(out)
+    Ok((prefix, out))
 }
 fn target(runner: &Path, rel: &str) -> Result<PathBuf> {
     valid(rel)?;
@@ -288,13 +298,28 @@ pub fn prepare(
     source: String,
     files: Payload,
 ) -> Result<Preview> {
+    prepare_plan(state, runner, library, source, files, "", "", &[], &[])
+}
+fn prepare_plan(
+    state: &Pending,
+    runner: PathBuf,
+    library: PathBuf,
+    source: String,
+    files: Payload,
+    root: &str,
+    prefix: &str,
+    extras: &[String],
+    omit: &[String],
+) -> Result<Preview> {
     if let Some(kind) = guided_kind(&files) {
         return Err(format!("guided:{kind}"));
     }
-    let data = layout(files)?;
+    let (manifest, data) = vault::plan(&source, &files, root, prefix, extras, omit)?;
     let runner = runner.canonicalize().map_err(err)?;
     let library = library.canonicalize().map_err(err)?;
-    open_db(&library)?;
+    let db = open_db(&library)?;
+    let assets = manage::shared_assets(&db, &runner)?;
+    let mut shared = vec![];
     let mut kept = vec![];
     let mut receipt = Receipt {
         source,
@@ -303,6 +328,16 @@ pub fn prepare(
         bytes: data.iter().map(|x| x.1.len() as u64).sum(),
     };
     for (idx, (f, bytes)) in data.iter().enumerate() {
+        if assets.get(f) == Some(&receipt.hashes[idx]) {
+            shared.push(f.clone());
+            kept.push(Existing {
+                path: f.clone(),
+                hash: receipt.hashes[idx].clone(),
+                current: String::new(),
+                defaults: String::new(),
+            });
+            continue;
+        }
         if manage::config(f)
             && let Some(previous) = manage::read(&runner, f)?
         {
@@ -316,20 +351,35 @@ pub fn prepare(
             });
         }
     }
-    validate_preview(&runner, &receipt, &kept)?;
+    let exclusive: Vec<_> = receipt
+        .files
+        .iter()
+        .filter(|f| !shared.contains(f))
+        .cloned()
+        .collect();
+    let conflict = validate_preview(&runner, &receipt, &kept)
+        .and_then(|_| manage::reserve_check(&db, &runner, &exclusive))
+        .err();
     let token = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let preview = Preview {
+        manifest: manifest.clone(),
+        shared: shared.clone(),
+        conflict: conflict.clone(),
         kept: kept.clone(),
         token,
         runner: runner.clone(),
         receipt: receipt.clone(),
     };
     *state.0.lock().map_err(err)? = Some(Package {
+        original: files,
         preview,
         library,
         data,
     });
     Ok(Preview {
+        manifest,
+        shared,
+        conflict,
         kept,
         token,
         runner,
@@ -363,8 +413,18 @@ pub async fn inspect_local(
         .ok_or("Select one mod package.")?
         .to_string_lossy()
         .into_owned();
-    let files = extras::recipe(local(&src)?, &prefix)?;
-    prepare(&state, runner, library, source, files).map(Some)
+    prepare_plan(
+        &state,
+        runner,
+        library,
+        source,
+        local(&src)?,
+        &prefix,
+        "",
+        &[],
+        &[],
+    )
+    .map(Some)
 }
 #[tauri::command]
 pub fn discard(state: tauri::State<Pending>) {
@@ -397,10 +457,15 @@ fn validate_preview(runner: &Path, receipt: &Receipt, kept: &[Existing]) -> Resu
 }
 fn apply(pack: Package) -> Result<()> {
     let _guard = manage::LOCK.lock().map_err(err)?;
+    if let Some(problem) = pack.preview.conflict {
+        return Err(problem);
+    }
     let Preview {
         runner,
         receipt,
         kept,
+        manifest,
+        shared,
         ..
     } = pack.preview;
     let db = open_db(&pack.library)?;
@@ -416,8 +481,30 @@ fn apply(pack: Package) -> Result<()> {
     {
         return Err("Review interrupted installs in Changes first.".into());
     }
-    manage::reserve_check(&db, &runner, &receipt.files)?;
+    let assets = manage::shared_assets(&db, &runner)?;
+    for f in &shared {
+        let h = &kept
+            .iter()
+            .find(|k| k.path == *f)
+            .ok_or("Missing shared path")?
+            .hash;
+        if assets.get(f) != Some(h) {
+            return Err("Shared file changed. Inspect again.".into());
+        }
+    }
+    manage::reserve_check(
+        &db,
+        &runner,
+        &receipt
+            .files
+            .iter()
+            .filter(|f| !shared.contains(f))
+            .cloned()
+            .collect::<Vec<_>>(),
+    )?;
+    vault::save(&pack.library, &receipt.source, &manifest, &pack.original)?;
     let mut record = serde_json::to_value(&receipt).map_err(err)?;
+    record["manifest"] = serde_json::to_value(&manifest).map_err(err)?;
     record["installed_at"] = serde_json::json!(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -627,4 +714,30 @@ mod tests {
             assert!(layout(files).is_err())
         }
     }
+}
+#[tauri::command]
+pub async fn remap(
+    state: tauri::State<'_, Pending>,
+    token: u64,
+    root: String,
+    prefix: String,
+    extras: Vec<String>,
+    omit: Vec<String>,
+) -> Result<Preview> {
+    let (runner, library, source, files) = {
+        let pending = state.0.lock().map_err(err)?;
+        let pack = pending
+            .as_ref()
+            .filter(|p| p.preview.token == token)
+            .ok_or("Preview expired")?;
+        (
+            pack.preview.runner.clone(),
+            pack.library.clone(),
+            pack.preview.receipt.source.clone(),
+            pack.original.clone(),
+        )
+    };
+    prepare_plan(
+        &state, runner, library, source, files, &root, &prefix, &extras, &omit,
+    )
 }

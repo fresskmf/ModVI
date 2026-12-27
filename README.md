@@ -34,7 +34,19 @@ Select **Add mod → Import from GitHub**. Paste a public repository URL such as
 
 The importer checks the asset length and any published SHA-256 digest. A matching checksum does not prove a mod is trustworthy. The native installer still requires your confirmation. A Modmee setup ZIP needs separate setup.
 
-## ModVI 0.9.7 workflows
+## Package storage in 0.9.9
+
+Back up the entire library folder before upgrading. Open older builds against a separate backup only. New native imports retain extracted originals under `packages/mod-…/v-…/original` alongside a `manifest.json` mapping each source file to its destination or library-only status. This is separate from the SQLite content used for rollback. Library cleanup leaves these package folders intact, including staged downloads.
+
+1. Inspect an archive, directory or GitHub release. Review the source path, classification and destination of each file. Familiar documentation, license text and source files default to library-only. Keep any notices that must accompany deployed files. Unknown files marked Review stay selected for compatibility.
+2. Choose **Customize layout** to adjust the source directory, optional subfolder under mods or individual files. Rebuild the preview. Only use a subfolder if the loader supports it. Required filenames and relative paths matter. Existing folder rules can help when a local import has an ambiguous root.
+3. Approve the plan to copy files. Only identical managed media assets such as PNG, DDS or WAV files at the same exact path can share ownership. Removing one owner preserves the file while another deployment needs it. Shared code and settings remain exclusive. An existing unowned settings file is previewed and preserved.
+4. For a pre-0.9.9 package, open **Library → mod → Files → Preview migration**. This uses current tracked content, not a reconstruction of the downloaded ZIP. Resolve external edits first. Confirm the plan to create the library copy and remove the selected files from the runner. Use Versions to restore the prior layout. Older snapshots retain their prior layouts and may conflict with later installs.
+5. Open **Inventory → By mod** to see managed and library-only files together. Physical shows scanned plugins and tracked companions. Use **Original package** to browse retained files. Overview, Release notes and Licenses show recognized bundled text documents.
+
+The VISE and Modmee guided installers retain their own layouts. Their external file operations are outside the native package manifest. No virtual filesystem, hard links or background process are required.
+
+## ModVI 0.9.9 workflows
 
 Back up your library before upgrading. Older app versions cannot preserve all 0.9.5 metadata. Close the game and launcher before applying changes. Use the original launcher for gameplay.
 

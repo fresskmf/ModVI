@@ -1,0 +1,278 @@
+use super::*;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Manifest {
+    pub folder: String,
+    pub root: String,
+    pub prefix: String,
+    pub extras: Vec<String>,
+    pub omit: Vec<String>,
+    pub items: BTreeMap<String, Item>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Item {
+    pub hash: String,
+    pub bytes: usize,
+    pub kind: String,
+    pub destination: Option<String>,
+    pub selectable: bool,
+}
+pub fn category(f: &str) -> &'static str {
+    let lower = f.to_ascii_lowercase();
+    let mut parts = lower.split('/');
+    let first = parts.next().unwrap_or("");
+    let name = lower.rsplit('/').next().unwrap_or("");
+    let stem = name.split('.').next().unwrap_or("");
+    let ext = name.rsplit('.').next().unwrap_or("");
+    let text = matches!(ext, "txt" | "md" | "markdown" | "rst" | "html") || !name.contains('.');
+    if text
+        && (matches!(first, "licenses" | "licences")
+            || matches!(
+                stem,
+                "license" | "licence" | "copying" | "notice" | "copyright"
+            )
+            || stem.ends_with("-license"))
+    {
+        return "License";
+    }
+    if text
+        && (matches!(first, "docs" | "documentation" | "credits")
+            || matches!(
+                stem,
+                "readme"
+                    | "changelog"
+                    | "changes"
+                    | "credits"
+                    | "authors"
+                    | "install"
+                    | "contributing"
+                    | "history"
+            ))
+    {
+        return "Documentation";
+    }
+    if matches!(
+        ext,
+        "cpp" | "c" | "cc" | "hpp" | "h" | "rs" | "cs" | "sln" | "vcxproj" | "pdb" | "obj.debug"
+    ) || first == ".git"
+    {
+        return "Source";
+    }
+    if matches!(ext, "dll" | "asi") {
+        return "Plugin";
+    }
+    if manage::config(f) {
+        return "Settings";
+    }
+    if matches!(
+        ext,
+        "png"
+            | "jpg"
+            | "jpeg"
+            | "dds"
+            | "webp"
+            | "dat"
+            | "bin"
+            | "wav"
+            | "ogg"
+            | "ytd"
+            | "ydr"
+            | "rpf"
+            | "lua"
+            | "luau"
+    ) {
+        return "Asset";
+    }
+    "Review"
+}
+pub fn archived(f: &str) -> bool {
+    matches!(category(f), "Documentation" | "License" | "Source")
+}
+fn slug(value: &str) -> String {
+    value
+        .chars()
+        .take(48)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+pub fn plan(
+    source: &str,
+    files: &Payload,
+    root: &str,
+    prefix: &str,
+    extras: &[String],
+    omit: &[String],
+) -> Result<(Manifest, Payload)> {
+    let root = root.trim().trim_matches('/');
+    let prefix = prefix.trim().trim_matches('/');
+    if !root.is_empty() {
+        valid(root)?
+    }
+    if !prefix.is_empty() {
+        valid(prefix)?
+    }
+    let mut seen = HashSet::new();
+    for (f, _) in files {
+        valid(f)?;
+        if !seen.insert(f.to_lowercase()) {
+            return Err(format!("Duplicate package path: {f}"));
+        }
+    }
+    let sub = if root.is_empty() {
+        String::new()
+    } else {
+        format!("{root}/")
+    };
+    let chosen = extras::recipe(files.clone(), root)?;
+    let (native_root, normalized) = normalize(chosen)?;
+    let mut manifest = Manifest {
+        root: root.into(),
+        prefix: prefix.into(),
+        extras: extras.to_vec(),
+        omit: omit.to_vec(),
+        ..Default::default()
+    };
+    for (p, b) in files {
+        manifest.items.insert(
+            p.clone(),
+            Item {
+                hash: digest(b),
+                bytes: b.len(),
+                kind: category(p).into(),
+                destination: None,
+                selectable: false,
+            },
+        );
+    }
+    let mut data = vec![];
+    for (rel, b) in normalized {
+        let original = format!("{sub}{native_root}{rel}");
+        let item = manifest
+            .items
+            .get_mut(&original)
+            .ok_or("Unknown source mapping")?;
+        item.kind = category(&rel).into();
+        item.selectable = true;
+        if (archived(&rel) && !extras.contains(&original)) || omit.contains(&original) {
+            continue;
+        }
+        let f = if prefix.is_empty() {
+            rel
+        } else {
+            format!("{prefix}/{rel}")
+        };
+        valid(&f)?;
+        item.destination = Some(f.clone());
+        data.push((f, b));
+    }
+    if !data.iter().any(|(f, _)| category(f) == "Plugin") {
+        return Err("At least one plugin must be selected.".into());
+    }
+    let repo = source
+        .split(" · ")
+        .next()
+        .unwrap_or("mod")
+        .trim_end_matches('/');
+    let name = slug(repo.rsplit('/').next().unwrap_or("mod"));
+    let ver = slug(source.split(" · ").nth(1).unwrap_or("local"));
+    let signature = digest(&serde_json::to_vec(&(source, &manifest)).map_err(err)?);
+    manifest.folder = format!(
+        "packages/mod-{name}-{}/v-{ver}-{}",
+        &digest(repo.as_bytes())[..10],
+        &signature[..20]
+    );
+    Ok((manifest, data))
+}
+fn path(base: &Path, rel: &str, create: bool) -> Result<PathBuf> {
+    let mut out = base.to_owned();
+    for part in rel.split('/') {
+        valid(part)?;
+        out.push(part);
+        if create && !out.try_exists().map_err(err)? {
+            fs::create_dir(&out).map_err(err)?
+        }
+        let meta = fs::symlink_metadata(&out).map_err(err)?;
+        if linked(&meta) || !meta.is_dir() {
+            return Err("Library package path is not a plain directory.".into());
+        }
+    }
+    Ok(out)
+}
+fn write_once(file: &Path, b: &[u8]) -> Result<()> {
+    if file.try_exists().map_err(err)? {
+        let meta = fs::symlink_metadata(file).map_err(err)?;
+        if linked(&meta)
+            || !meta.is_file()
+            || meta.len() != b.len() as u64
+            || fs::read(file).map_err(err)? != b
+        {
+            return Err("Library copy changed. Restore it before retrying.".into());
+        }
+        return Ok(());
+    }
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
+        .map_err(err)?;
+    f.write_all(b).map_err(err)?;
+    f.sync_all().map_err(err)?;
+    if fs::read(file).map_err(err)? != b {
+        return Err("Package verification failed".into());
+    }
+    Ok(())
+}
+pub fn save(library: &Path, source: &str, manifest: &Manifest, files: &Payload) -> Result<()> {
+    let dir = path(library, &manifest.folder, true)?;
+    let original = path(&dir, "original", true)?;
+    for (f, b) in files {
+        valid(f)?;
+        if manifest.items.get(f).is_none_or(|x| x.hash != digest(b)) {
+            return Err("Package changed since review.".into());
+        }
+        let parent = match f.rsplit_once('/') {
+            Some((sub, _)) => path(&original, sub, true)?,
+            None => original.clone(),
+        };
+        write_once(&parent.join(f.rsplit('/').next().unwrap()), b)?;
+    }
+    let json = serde_json::to_vec_pretty(&serde_json::json!({"source":source,"manifest":manifest}))
+        .map_err(err)?;
+    write_once(&dir.join("manifest.json"), &json)
+}
+pub fn folder(library: &Path, manifest: &Manifest) -> Result<PathBuf> {
+    if !manifest.folder.starts_with("packages/") {
+        return Err("Organize this mod first.".into());
+    }
+    path(library, &format!("{}/original", manifest.folder), false)
+}
+pub fn document(library: &Path, manifest: &Manifest, f: &str) -> Result<String> {
+    let item = manifest.items.get(f).ok_or("Unknown file")?;
+    if !matches!(item.kind.as_str(), "Documentation" | "License") {
+        return Err("Select a package document.".into());
+    }
+    valid(f)?;
+    let parent = path(library, &format!("{}/original", manifest.folder), false)?;
+    let folder = match f.rsplit_once('/') {
+        Some((sub, _)) => path(&parent, sub, false)?,
+        None => parent,
+    };
+    let file = folder.join(f.rsplit('/').next().unwrap());
+    let meta = fs::symlink_metadata(&file).map_err(err)?;
+    if linked(&meta) || !meta.is_file() || meta.len() > 2 * 1024 * 1024 {
+        return Err("Document unavailable or exceeds 2 MiB.".into());
+    }
+    let b = fs::read(file).map_err(err)?;
+    if digest(&b) != item.hash {
+        return Err("Document has changed since import.".into());
+    }
+    Ok(String::from_utf8_lossy(&b).into_owned())
+}

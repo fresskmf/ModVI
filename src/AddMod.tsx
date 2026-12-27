@@ -2,10 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Archive, FolderOpen, History, X, ShieldAlert, CheckCircle2 } from "lucide-react";
 import "./AddMod.css";
+import {Deployment,type Manifest,type Plan} from "./Manifest";
 import Frameworks from "./Frameworks";
 
 type Receipt = {source:string; files:string[]; bytes:number};
-type Preview = {kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
+type Preview = {conflict?:string;manifest:Manifest;shared:string[];kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
 type Props = {frameworks:()=>void;drop:string;runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
 type Asset={id:number;name:string;size:number;digest:string|null};
@@ -22,6 +23,9 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
  const [records,setRecords]=useState<RecordRow[]>();
  const [busy,setBusy]=useState("");
  const [error,setError]=useState("");
+ const [dirty,setDirty]=useState(false);
+ useEffect(()=>{setDirty(false);approve(false)},[preview]);
+ function remap(plan:Plan){void run("Rechecking destinations…",async()=>setPreview(await invoke<Preview>("remap",{token:preview?.token,...plan})))}
  const [approved,approve]=useState(false);
  const [done,setDone]=useState<Receipt>();
  const [link,setLink]=useState("");
@@ -48,7 +52,7 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
    });
  }
  function install(){
-   if(!preview||!approved)return;
+   if(!preview||!approved||dirty||preview.conflict)return;
    void run("Installing and verifying…",async()=>{
     try{await invoke("install_native",{token:preview.token});setDone(preview.receipt);await refresh()}
     finally{setPreview(undefined);approve(false)}
@@ -79,10 +83,11 @@ export default function AddMod({frameworks,drop,runner,library,close,refresh}:Pr
  records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}
  {records.map(r=><details key={r.id}><summary>{r.receipt.source} · {r.complete?"Files verified at install":"Interrupted — check files"}</summary><Files receipt={r.receipt}/></details>)}
  <button className="wide" onClick={back}>Back</button></>:
- preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code><Files receipt={preview.receipt}/>{preview.kept.map(k=><details key={k.path} open><summary>Keep existing · {k.path}</summary><small>Current and bundled text · first 16 KiB each. Cancel to edit before installing.</small><div className="compare">{[k.current,k.defaults].map((t,i)=><div key={i}><b>{i?"New defaults":"Your settings"}</b><pre>{t.split("\n").map((line,j)=><span key={j} style={{display:"block",background:line!==[k.defaults,k.current][i].split("\n")[j]?"#514426":""}}>{line||" "}</span>)}</pre></div>)}</div></details>)}
+ preview?<><h3>{preview.receipt.source}</h3><code>{runner}</code>{preview.conflict&&<p role="alert">{preview.conflict} Review the layout below or cancel. Files will not be overwritten.</p>}<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>{dirty&&<p role="alert">Rebuild your preview before installing.</p>}
+ {preview.shared.map(f=><code key={f}>Share identical asset · {f}</code>)}{preview.kept.filter(k=>!preview.shared.includes(k.path)).map(k=><details key={k.path} open><summary>Keep existing · {k.path}</summary><small>Current and bundled text · first 16 KiB each. Cancel to edit before installing.</small><div className="compare">{[k.current,k.defaults].map((t,i)=><div key={i}><b>{i?"New defaults":"Your settings"}</b><pre>{t.split("\n").map((line,j)=><span key={j} style={{display:"block",background:line!==[k.defaults,k.current][i].split("\n")[j]?"#514426":""}}>{line||" "}</span>)}</pre></div>)}</div></details>)}
  <p><ShieldAlert/> Native mods run code when loaded. Compatibility and dependencies are unverified. No existing files will be replaced.</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed the runner and the game.</label>
- <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved} onClick={install}>Install files</button></div></>:
+ <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved||dirty||!!preview.conflict} onClick={install}>Install files</button></div></>:
  guided?<><h3>{guided==="modmee"?"Modmee Character Editor":"VISE"}</h3>
  <p>Guided setup · {guided==="modmee"?"Requires VISE. Extract the Universal ZIP to its own folder. Keep the installer for Undo. Back up your saves and only run setup if you trust the publisher.":"Use the official installer for the current Windows release."}</p>
  <Frameworks runner={runner} compact={guided==="modmee"} manage={frameworks}/>

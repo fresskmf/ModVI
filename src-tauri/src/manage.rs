@@ -8,6 +8,7 @@ type Files = BTreeMap<String, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Mod {
+    manifest: vault::Manifest,
     previous_settings: Files,
     native: bool,
     parked: HashSet<String>,
@@ -40,6 +41,8 @@ struct Library {
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Version {
+    #[serde(default)]
+    manifest: vault::Manifest,
     source: String,
     files: Files,
 }
@@ -50,10 +53,12 @@ fn swap_version(m: &mut Mod, mut next: Version) {
         }
     }
     let old = Version {
+        manifest: m.manifest.clone(),
         source: m.source.clone(),
         files: m.files.clone(),
     };
     m.history.insert(0, old);
+    m.manifest = next.manifest;
     m.source = next.source;
     m.files = next.files;
     m.next = None;
@@ -98,15 +103,47 @@ fn blob(db: &Connection, hash: &str) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+fn shareable(f: &str) -> bool {
+    matches!(
+        f.rsplit('.').next().unwrap_or("").to_lowercase().as_str(),
+        "dds" | "jpg" | "jpeg" | "webp" | "png" | "wav" | "ogg" | "ytd" | "ydr"
+    )
+}
+pub(super) fn shared_assets(db: &Connection, root: &Path) -> Result<Files> {
+    if !db.table_exists(None, "managed").map_err(err)? {
+        return Ok(Files::new());
+    }
+    let state: Option<String> = db
+        .query_row(
+            "SELECT state FROM managed WHERE root=?1",
+            [root.to_string_lossy()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let lib: Library = serde_json::from_str(state.as_deref().unwrap_or("{}")).map_err(err)?;
+    let mut files = deployed(&lib.mods);
+    files.retain(|f, _| shareable(f));
+    Ok(files)
+}
 fn check_owners(mods: &BTreeMap<String, Mod>) -> Result<()> {
-    let mut paths = HashSet::new();
+    let mut paths = BTreeMap::new();
     for m in mods.values() {
-        for f in m.files.keys() {
+        for (f, h) in &m.files {
             valid(f)?;
-            if !paths.insert(f.to_lowercase())
-                || (native_file(f) && !paths.insert(format!("{f}.disabled").to_lowercase()))
+            if let Some((prev, hash)) = paths.insert(f.to_lowercase(), (f, h)) {
+                if !shareable(f) || prev != f || hash != h {
+                    return Err(format!(
+                        "Shared file conflict: {f}. Each binary and configuration must have a single owner."
+                    ));
+                }
+            }
+            if native_file(f)
+                && paths
+                    .insert(format!("{f}.disabled").to_lowercase(), (f, h))
+                    .is_some()
             {
-                return Err(format!("Shared file conflict: {f}"));
+                return Err(format!("Disabled path conflict: {f}"));
             }
         }
     }
@@ -293,6 +330,13 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
         let text: String = row.get(1).map_err(err)?;
         let receipt: Value = serde_json::from_str(&text).map_err(err)?;
         let installed_at = receipt["installed_at"].as_u64().unwrap_or(0);
+        let manifest = receipt
+            .get("manifest")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(err)?
+            .unwrap_or_default();
         let r: Receipt = serde_json::from_value(receipt).map_err(err)?;
         let files: Files = r.files.into_iter().zip(r.hashes).collect();
         let name = r
@@ -311,6 +355,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
         lib.mods.insert(
             n.to_string(),
             Mod {
+                manifest,
                 name,
                 source: r.source,
                 files,
@@ -381,9 +426,13 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
         return Err("Review interrupted installation in Changes.".into());
     }
     let mut actual = Files::new();
+    let live = deployed(&lib.mods);
     for (k, m) in &lib.mods {
         for (p, h) in &m.files {
             let expected = placed(m, p);
+            if expected.is_none() && live.contains_key(p) {
+                continue;
+            }
             let mut paths = vec![p.clone()];
             if original && native_file(p) {
                 paths.push(format!("{p}.disabled"))
@@ -413,9 +462,64 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             }
         }
     }
-    let mut before = deployed(&lib.mods);
+    let mut before = live;
     let mut desired = None;
     match action {
+        "openArchive" => {
+            let m = lib.mods.get(id).ok_or("Missing package")?;
+            let dir = vault::folder(library, &m.manifest)?;
+            let explorer =
+                PathBuf::from(std::env::var_os("WINDIR").ok_or("Windows folder missing")?)
+                    .join("explorer.exe");
+            std::process::Command::new(explorer)
+                .arg(dir)
+                .spawn()
+                .map_err(err)?;
+            return Ok(Value::Null);
+        }
+        "document" => {
+            let m = lib.mods.get(id).ok_or("Missing mod")?;
+            return Ok(json!(vault::document(
+                library,
+                &m.manifest,
+                arg.as_str().ok_or("Missing document")?
+            )?));
+        }
+        "migrationPreview" | "organize" => {
+            let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
+            if !m.manifest.folder.is_empty() {
+                return Err("This version is already organized.".into());
+            }
+            if issues.contains_key(id) || m.next.is_some() {
+                return Err("Resolve edits and staged updates before organizing.".into());
+            }
+            let mut original = Vec::new();
+            for (f, h) in &m.files {
+                original.push((f.clone(), blob(&db, h)?));
+            }
+            let keep: Vec<String> =
+                serde_json::from_value(arg.get("keep").cloned().unwrap_or(json!([])))
+                    .map_err(err)?;
+            let (manifest, data) = vault::plan(&m.source, &original, "", "", &keep, &[])?;
+            let token = digest(&serde_json::to_vec(&manifest).map_err(err)?);
+            if action == "migrationPreview" {
+                return Ok(json!({"manifest":manifest,"token":token}));
+            }
+            if arg["token"] != token {
+                return Err("Files changed. Review migration again.".into());
+            }
+            vault::save(library, &m.source, &manifest, &original)?;
+            m.history.insert(
+                0,
+                Version {
+                    manifest: m.manifest.clone(),
+                    source: m.source.clone(),
+                    files: m.files.clone(),
+                },
+            );
+            m.files = data.into_iter().map(|(f, b)| (f, digest(&b))).collect();
+            m.manifest = manifest;
+        }
         "readConfig" | "saveConfig" | "undoConfig" => {
             let m = lib.mods.get_mut(id).ok_or("Missing package")?;
             let f = arg["path"].as_str().ok_or("Choose a settings file")?;
@@ -700,6 +804,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                         versions.insert(
                             0,
                             Version {
+                                manifest: active.manifest.clone(),
                                 source: active.source.clone(),
                                 files: active.files.clone(),
                             },
@@ -749,7 +854,10 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 return Err("Select only the packaged build output.".into());
             }
             let mut files = Files::new();
-            for (f, b) in layout(local(&path)?)? {
+            let original = local(&path)?;
+            let (mut manifest, data) =
+                vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?;
+            for (f, b) in data {
                 if f.split('/').any(|x| x.starts_with('.')) {
                     return Err("Remove hidden files from build output.".into());
                 }
@@ -758,6 +866,12 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             m.dev = path.to_string_lossy().into_owned();
             let fingerprint = digest(&serde_json::to_vec(&files).map_err(err)?);
             let source = format!("Personal · {}", &fingerprint[..10]);
+            let build_label = format!("{} · {}", m.name, source.split(" · ").nth(1).unwrap());
+            manifest.folder =
+                vault::plan(&build_label, &original, "", &m.manifest.prefix, &[], &[])?
+                    .0
+                    .folder;
+            vault::save(library, &build_label, &manifest, &original)?;
             if let Some(old) = m.fork.clone() {
                 if old.source != source && !m.builds.iter().any(|b| b.source == old.source) {
                     m.builds.insert(0, old)
@@ -778,7 +892,11 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             if m.official.is_some() && m.source == source {
                 files = m.files.clone()
             }
-            m.fork = Some(Version { source, files });
+            m.fork = Some(Version {
+                manifest,
+                source,
+                files,
+            });
         }
         "switchBuild" => {
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
@@ -786,6 +904,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 return Err("Resolve edits, discard staged updates and unpin first.".into());
             }
             let current = Version {
+                manifest: m.manifest.clone(),
                 source: m.source.clone(),
                 files: m.files.clone(),
             };
@@ -822,6 +941,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             m.parked.retain(|f| next.files.contains_key(f));
             m.previous_settings.clear();
             m.files = next.files;
+            m.manifest = next.manifest;
             m.source = next.source;
         }
         "stage" => {
@@ -844,11 +964,25 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 arg["tag"].as_str().ok_or("Missing tag")?,
                 arg["asset"].as_u64().ok_or("Missing asset")?,
             )?;
+            let original = data;
+            let (manifest, data) = vault::plan(
+                &source,
+                &original,
+                &m.manifest.root,
+                &m.manifest.prefix,
+                &m.manifest.extras,
+                &m.manifest.omit,
+            )?;
+            vault::save(library, &source, &manifest, &original)?;
             let mut files = Files::new();
             for (f, b) in data {
                 files.insert(f, store(&db, &b)?);
             }
-            m.next = Some(Version { source, files });
+            m.next = Some(Version {
+                manifest,
+                source,
+                files,
+            });
         }
         "upgrade" => {
             let ids = arg.as_array().ok_or("Select updates")?;
@@ -1054,6 +1188,7 @@ mod tests {
             swap_version(
                 &mut m,
                 Version {
+                    manifest: Default::default(),
                     source: n.to_string(),
                     files: Files::new(),
                 },
@@ -1288,6 +1423,7 @@ mod tests {
         let m = lib.mods.get_mut(id).unwrap();
         for i in 1..=4 {
             m.history.push(Version {
+                manifest: Default::default(),
                 source: i.to_string(),
                 files: BTreeMap::from([("a.dll".into(), store(&db, &[i]).unwrap())]),
             });
@@ -1374,7 +1510,13 @@ pub fn inventory_owners(db: &Connection, root: &Path) -> Result<BTreeMap<String,
     let mut owners = BTreeMap::new();
     let mut record = |f: &str, name: &str| {
         let p = format!("mods/{}", f.replace('\\', "/").to_lowercase());
-        owners.insert(p.clone(), name.to_string());
+        owners
+            .entry(p.clone())
+            .and_modify(|n: &mut String| {
+                n.push_str(" + ");
+                n.push_str(name)
+            })
+            .or_insert_with(|| name.to_string());
         if native_file(f) {
             owners.insert(format!("{p}.disabled"), name.to_string());
         }
@@ -1501,4 +1643,36 @@ pub async fn build_folder(app: tauri::AppHandle) -> Result<Option<PathBuf>> {
         .blocking_pick_folder()
         .map(|f| f.into_path().map_err(err))
         .transpose()
+}
+#[tauri::command]
+pub fn logical_inventory(runner: PathBuf, library: PathBuf) -> Result<Vec<Value>> {
+    let db = open_db(&library)?;
+    if !db.table_exists(None, "managed").map_err(err)? {
+        return Ok(vec![]);
+    }
+    let root = runner.canonicalize().map_err(err)?;
+    let raw: Option<String> = db
+        .query_row(
+            "SELECT state FROM managed WHERE root=?1",
+            [root.to_string_lossy()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let lib: Library = serde_json::from_str(raw.as_deref().unwrap_or("{}")).map_err(err)?;
+    let mut rows = vec![];
+    for (id, m) in &lib.mods {
+        let mut files = vec![];
+        for f in m.files.keys() {
+            let disk = placed(m, f).map(|rel| format!("mods/{rel}"));
+            files.push(json!({"path":f,"disk":disk,"kind":vault::category(f)}));
+        }
+        for (f, item) in &m.manifest.items {
+            if item.destination.is_none() {
+                files.push(json!({"path":f,"disk":null,"kind":item.kind}))
+            }
+        }
+        rows.push(json!({"id":id,"name":m.name,"source":m.source,"folder":m.manifest.folder,"files":files}));
+    }
+    Ok(rows)
 }

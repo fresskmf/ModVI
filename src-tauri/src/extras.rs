@@ -104,10 +104,20 @@ pub async fn drop_package(
         .ok_or("Drop one archive or folder")?
         .to_string_lossy()
         .to_string();
-    let files = tauri::async_runtime::spawn_blocking(move || recipe(local(&path)?, &prefix))
+    let files = tauri::async_runtime::spawn_blocking(move || local(&path))
         .await
         .map_err(err)??;
-    prepare(&state, runner, library, source, files)
+    prepare_plan(
+        &state,
+        runner,
+        library,
+        source,
+        files,
+        &prefix,
+        "",
+        &[],
+        &[],
+    )
 }
 pub(crate) fn required(vise: bool) -> &'static [&'static str] {
     if vise {

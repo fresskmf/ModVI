@@ -2,9 +2,10 @@ import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,Hi
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
-type Version={source:string;files:Record<string,string>};
+import {Archive,Documents,Deployment,type Manifest} from "./Manifest";
+type Version={manifest?:Manifest;source:string;files:Record<string,string>};
 type Release={tag_name:string;body:string|null;assets:{name:string;id:number}[]};
-type Mod={previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
+type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={original:boolean;interrupted:{id:string;source:string;lines:string[];token:string}[];activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
 type Props={revision:number;page:string;runner:string;library:string;entries:{path:string}[];refresh:()=>Promise<void>};
 export default function Packages({revision,page,runner,library,entries,refresh}:Props){
@@ -108,6 +109,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  useEffect(()=>{void run()},[revision]);
  const m=model.mods[detail],id=detail;
  const release=checks[id];
+ const docProps={runner,library,id,manifest:m?.manifest};
  function status(key:string,mod:Mod){return model.issues[key]?"Review files":mod.disabled?"Disabled":mod.parked.length?"Partial":mod.next?"Update staged":"Deployed"}
  function toggle(id:string,m:Mod){return ( <button disabled={!!model.issues[id]} onClick={()=>run("toggle",id,null,(m.disabled?"Enable ":"Disable ")+m.name+"? "+(model.original&&Object.keys(m.files).some(f=>/^[^/]+\.(dll|asi)$/i.test(f))?"Use VODKA’s .disabled filenames and keep companion files.":"Use file management. Disabled files are stored in your library and removed from the runner.")+" Compatibility: "+(m.compatibility||"Unknown"))}>{m.disabled?"Enable":"Disable"}</button>)}
  function favoriteButton(id:string){
@@ -130,10 +132,12 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {m?<div className="modPage">
  <button className="return" onClick={back}><ArrowLeft/> Back to {page}</button>
  <div className="modTitle"><Artwork key={id} mod={m} id={runner+id}/><div><small>{status(id,m)} · {m.official?"Personal build":"Native mod"}</small><h1>{m.name}</h1><span>{m.source.split(" · ")[1]||"Local version"} · {Object.keys(m.files).length} files</span></div>{favoriteButton(id)}{toggle(id,m)}</div>
- <div className="modTabs" aria-label="Mod sections">{["Overview","Release notes","Files","Settings","Versions","Personal builds"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+ <div className="modTabs" aria-label="Mod sections">{["Overview","Release notes","Files","Settings","Versions","Personal builds","Licenses"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
  <aside className="tabBody">
+ {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}
  {tab==="Overview"&&<><h2>Installation</h2>
  <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd><dt>Location</dt><dd>{runner}\\mods</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
+ <Documents {...docProps} kind="readme"/>
  {m.next&&<button onClick={()=>setTab("Versions")}>Review staged update</button>}
  {m.fork&&<button onClick={()=>setTab("Personal builds")}><GitFork/> Linked personal build</button>}
   {model.issues[id]&&<div className="warn">{model.issues[id].map(f=><code key={f}>{f}</code>)}
@@ -141,8 +145,8 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <button onClick={()=>run("restore",id,null,"Restore backed up files over external changes?")}>Restore files</button></div></div>}
  {!model.issues[id]&&<p>Managed files match the saved setup. In-game loading is unverified.</p>}
  </>}
- {tab==="Release notes"&&<><h2>Release notes</h2>{typeof release==="string"?<p>{release}</p>:release?<><h3>{release.tag_name}</h3><p className="notes">{release.body||"The author did not include release notes."}</p><button onClick={()=>setTab("Versions")}>Review versions <ChevronRight/></button></>:<p>{m.pin?"Automatic checks are paused for this pinned version.":m.next?"An update is staged. Review it in Versions.":m.source.startsWith("https://github.com/")?"Checking GitHub…":"No GitHub release is linked to this build."}</p>}</>}
- {tab==="Files"&&<><h2>Managed files · {Object.keys(m.files).length}</h2><p>{runner}\\mods</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{f}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
+ {tab==="Release notes"&&<><h2>Release notes</h2><Documents {...docProps} kind="changes"/>{typeof release==="string"?<p>{release}</p>:release?<><h3>{release.tag_name}</h3><p className="notes">{release.body||"The author did not include release notes."}</p><button onClick={()=>setTab("Versions")}>Review versions <ChevronRight/></button></>:<p>{m.pin?"Automatic checks are paused for this pinned version.":m.next?"An update is staged. Review it in Versions.":m.source.startsWith("https://github.com/")?"Checking GitHub…":"No GitHub release is linked to this build."}</p>}</>}
+ {tab==="Files"&&<><Archive key={id} {...docProps} refresh={refresh}/><h2 style={{marginTop:24}}>Managed files · {Object.keys(m.files).length}</h2><p>{runner}\\mods</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{f}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
  {tab==="Settings"&&<><h2>Configuration</h2>
   <div className="actions">{Object.keys(m.files).filter(f=>/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)).map(f=><button key={f} disabled={!!model.issues[id]} onClick={()=>openSettings(id,f)}>Edit {f}</button>)}</div>
  <label>My compatibility rating for this runner <select value={m.compatibility||"Unknown"} onChange={e=>run("compatibility",id,e.target.value)}>{["Unknown","Working","Incompatible"].map(status=><option key={status}>{status}</option>)}</select></label>
@@ -160,11 +164,12 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
   {checks[id]&&(()=>{const r=checks[id];if(typeof r==="string")return <p>{r}</p>;
  if(m.next)return null;if(r.tag_name===(m.official?.source||m.source).split(" · ")[1])return <small>Current release</small>;
  return <details open><summary>Upstream release · {r.tag_name}</summary><button onClick={()=>setTab("Release notes")}>Read release notes</button>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
+ {m.next?.manifest?.folder&&<Deployment manifest={m.next.manifest}/>}
  {m.next&&<><details open><summary>Staged · {m.next.source}</summary>
  {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{f}</code>)}</details>
  <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],"Install this trusted release and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}
  <h4>Rollback history</h4>
-  {!m.official&&m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}</button>)}
+  {!m.official&&m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}{!v.manifest?.folder?" · legacy layout":""}</button>)}
  {!m.history.length&&<small>No older official versions saved.</small>}
  {m.official&&<small>Restore the original to manage official versions.</small>}
  </>}
@@ -265,7 +270,7 @@ function Artwork({mod,id,editable=false}:{mod:Mod;id:string;editable?:boolean}){
  </>}
  </div>
 }
-const actions:Record<string,string>={beta:"Release channel changed",pin:"Version pin changed",toggle:"Deployment changed",remove:"Mod removed",sync:"External edits accepted",restore:"Files restored",adopt:"Files tracked",stage:"Update staged",upgrade:"Update applied",cancel:"Update discarded",switch:"Profile applied",duplicate:"Profile duplicated",deleteProfile:"Profile deleted",snapshot:"Snapshot saved",compatibility:"Compatibility updated",saveConfig:"Settings saved",undoConfig:"Settings restored",rollback:"Version restored",linkDev:"Personal build linked",switchBuild:"Build switched",migrate:"Copied from another runner",retain:"Retention changed",undo:"Removal undone",import:"Profile imported",recover:"Deployment recovered"};
+const actions:Record<string,string>={organize:"Package organized",beta:"Release channel changed",pin:"Version pin changed",toggle:"Deployment changed",remove:"Mod removed",sync:"External edits accepted",restore:"Files restored",adopt:"Files tracked",stage:"Update staged",upgrade:"Update applied",cancel:"Update discarded",switch:"Profile applied",duplicate:"Profile duplicated",deleteProfile:"Profile deleted",snapshot:"Snapshot saved",compatibility:"Compatibility updated",saveConfig:"Settings saved",undoConfig:"Settings restored",rollback:"Version restored",linkDev:"Personal build linked",switchBuild:"Build switched",migrate:"Copied from another runner",retain:"Retention changed",undo:"Removal undone",import:"Profile imported",recover:"Deployment recovered"};
 function EventRow({text,time}:{text:string;time:number}){
  const [action,...rest]=text.split(" · ");
  const install=text.startsWith("Installed ");
