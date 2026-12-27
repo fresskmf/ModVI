@@ -1,0 +1,6 @@
+.appUpdates {margin-bottom:24px}
+.appUpdates .frameworkHead > button {margin-left:auto}
+.appNotes {white-space:pre-wrap;max-height:180px;overflow:auto;background:#10141c;padding:14px;border-radius:8px}
+.appSchedule {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;margin-top:14px;color:var(--muted)}
+.appSchedule input {accent-color:var(--a);vertical-align:middle}
+.updateDot {background:var(--a);width:8px;height:8px;border-radius:50%;flex:none}

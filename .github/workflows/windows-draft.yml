@@ -1,0 +1,72 @@
+name: Draft Windows release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    if: github.repository == 'fresskmf/ModVI'
+    environment: release
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      MODVI_UPDATER_PUBLIC_KEY: ${{ vars.MODVI_UPDATER_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check tag and build Windows packages
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") { throw 'Expected vX.Y.Z matching package.json' }
+          if (!$env:MODVI_UPDATER_PUBLIC_KEY) { throw 'Missing public updater key' }
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Rust setup failed' }
+          npm.cmd ci
+          if ($LASTEXITCODE) { throw 'npm ci failed' }
+          npm.cmd run package:windows
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Sign setup and prepare stable feed
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY -or !$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { throw 'Configure protected signing secrets' }
+          $version = $env:VERSION
+          $dir = "preview/windows/$version"
+          $name = "ModVI-$version-x64-Setup.exe"
+          npm.cmd run tauri signer sign -- --app-version $version "$dir/$name"
+          if ($LASTEXITCODE) { throw 'Signing failed' }
+          $sig = (Get-Content "$dir/$name.sig" -Raw).Trim()
+          if (!$sig) { throw 'Missing signature' }
+          $notes = ((Get-Content CHANGELOG.md -Raw) -split '(?m)^## ')[1].Trim()
+          if (!$notes.StartsWith("$version ")) { throw 'Update the changelog first' }
+          @{
+            version = $version
+            notes = $notes
+            pub_date = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = @{
+              'windows-x86_64' = @{
+                signature = $sig
+                url = "https://github.com/fresskmf/ModVI/releases/download/v$version/$name"
+              }
+            }
+          } | ConvertTo-Json -Depth 5 | Set-Content "$dir/latest.json" -Encoding utf8NoBOM
+      - name: Upload draft for manual review
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = (Get-ChildItem "preview/windows/$env:VERSION" -File).FullName
+          $notes = (Get-Content "preview/windows/$env:VERSION/latest.json" -Raw | ConvertFrom-Json).notes
+          gh release create $env:GITHUB_REF_NAME --verify-tag --draft --title "ModVI $env:VERSION" --notes "$notes" @files

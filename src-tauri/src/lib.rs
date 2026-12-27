@@ -1,3 +1,4 @@
+mod app_update;
 mod github;
 fn runner_name(path: &Path) -> Option<&'static str> {
     [
@@ -351,6 +352,7 @@ fn inventory_links_are_scoped() {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(install::Pending::default())
         .setup(|app| {
             use tauri::Manager;
@@ -390,6 +392,8 @@ pub fn run() {
             install::manage::profile_file,
             github::github_preview,
             github::check_release,
+            app_update::app_update_status,
+            app_update::download_app_update,
             github::github_release
         ])
         .run(tauri::generate_context!())

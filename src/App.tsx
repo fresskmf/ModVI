@@ -1,3 +1,4 @@
+import { useAppUpdates } from "./AppUpdates";
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import LogicalInventory from "./LogicalInventory";
 import Packages from "./Packages";
@@ -28,6 +29,7 @@ function Art({item}:{item:Entry}){return <div className={"art "+(item.art||"plai
 function pref(key:string){return localStorage.getItem("modvi."+key)??localStorage.getItem("sidelane."+key)??""}
 function save(key:string,value:string){localStorage.setItem("modvi."+key,value)}
 export default function App(){
+ const appUpdates=useAppUpdates();
  useEffect(()=>{document.body.classList.toggle("still",pref("motion")==="off")},[]);
  const [runner,setRunner]=useState(pref("runner")), [library,setLibrary]=useState(pref("library"));
  const [entries,setEntries]=useState<Entry[]>([]), [error,setError]=useState(""), [busy,setBusy]=useState(false);
@@ -78,7 +80,7 @@ export default function App(){
    catch(e){setError(String(e));setEntries([])}finally{setBusy(false)}
  }
  function star(e:Entry){const next=marked(e)?stars.filter(s=>s!==key(e)):[...stars,key(e)];setStars(next);save("stars",JSON.stringify(next));if(page==="Favorites")setFull(false)}
- function nav(p:string,icon:React.ReactNode){return <button title={p} aria-label={p} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}>{icon}<span>{p}</span></button>}
+ function nav(p:string,icon:React.ReactNode){return <button title={p} aria-label={p} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}>{icon}<span>{p}</span>{p==="Updates"&&appUpdates.pending&&<i className="updateDot" aria-label="ModVI update available"/>}</button>}
  function reveal(entry:Entry,withLabel=false){
  return <button className="reveal" title="Open containing folder in File Explorer" aria-label={"Open folder for "+label(entry)} onClick={async()=>{setError("");try{await invoke("open_inventory_folder",{runner,path:entry.path})}catch(e){setError(String(e))}}}><FolderOpen/>{withLabel&&"Open folder"}</button>
  }
@@ -101,7 +103,7 @@ export default function App(){
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod frameworks={()=>{setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Frameworks"?<section className="packages frameworksPage">
+   {page==="Updates"&&appUpdates.panel} {page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>
    {runner?<Frameworks runner={runner}/>:<aside className="frameworkCard"><div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>
