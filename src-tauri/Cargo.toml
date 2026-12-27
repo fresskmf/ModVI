@@ -1,6 +1,6 @@
 [package]
 name = "modvi"
-version = "0.9.16+1"
+version = "0.9.17"
 description = "ModVI desktop mod manager"
 authors = ["Chris"]
 edition = "2024"
@@ -40,4 +40,6 @@ panic = "abort"
 strip = true
 
 [dev-dependencies]
+base64 = "0.22"
+minisign-verify = "0.3.2"
 tempfile = "3"

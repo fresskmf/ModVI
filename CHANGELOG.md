@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.17 — Signed Windows updates
+
+- Install this version manually once to trust the ModVI updater key.
+- Check for updates on startup, daily while open or with Check now. Read release notes before approving a download.
+- Verify the installer and its version before asking for installation approval. Close the game and launcher and make a library backup first.
+
 ## 0.9.16.1 — VISE and dependency hotfix
 
 - Read installed VISE metadata, compare core hashes and guard against concurrent or repeated setup per runner and version. Only verified older installs qualify for updates.

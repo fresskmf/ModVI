@@ -2,7 +2,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.16.1
+## Windows preview · 0.9.17
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -73,13 +73,13 @@ External setup is outside managed profiles, toggles, clean start and rollback. U
 
 Open Updates to check ModVI independently of mod releases. Automatic checks fetch metadata on startup and daily while open. Turn them off there or dismiss an individual version’s notification. A failed check leaves the last successful timestamp intact. With no published latest.json, the feed is unavailable.
 
-A build with a trusted public key can download a newer stable installer after approval. ModVI verifies its version and signature and asks again before closing for setup. Cancel to discard it. Standalone users should download the standalone executable separately to continue running without setup. Local builds without a public key check metadata only. Install the first trusted build manually.
+A build with a trusted public key can download a newer stable installer after approval. ModVI verifies its version and signature and asks again before closing for setup. Cancel to discard it. Standalone users should download the standalone executable separately to continue running without setup. For 0.9.16.1 and earlier, install [the first trusted setup](https://github.com/fresskmf/ModVI/releases/download/v0.9.17/ModVI-0.9.17-x64-Setup.exe) manually once. The public verification key ships in 0.9.17 and later.
 
 ## Maintainer release checklist
 
-1. Keep the encrypted Tauri private key and its password backed up separately outside this repository. Configure a protected GitHub environment named release with approved tag rules and reviewer approval. Add the matching public key contents as MODVI_UPDATER_PUBLIC_KEY (variable), and TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD as environment secrets. For trusted local builds set only the public variable before packaging.
-2. Review the version, lockfiles and first changelog section. A matching vX.Y.Z tag triggers a Windows draft with setup, standalone, SHA256SUMS.txt, setup signature and latest.json. The updater signature covers setup and its version. Windows publisher signing is separate.
-3. Verify the draft, the key pair, checksums, installer and rollback plan before manually publishing as the latest stable release. Verify anonymous access to https://github.com/fresskmf/ModVI/releases/latest/download/latest.json and its setup URL. Each release needs a new version. Never replace an already published version.
+1. Keep the encrypted Tauri key outside the repository. Back up the key and its passphrase separately. Windows DPAPI protection depends on the signing profile. Never upload signing credentials to GitHub.
+2. Review the version, lockfiles and first changelog entry. Push the reviewed commit to main. From a clean checkout on the signing PC run `npm ci` then `pwsh -NoProfile -File scripts/draft-windows.ps1`. Git Credential Manager authenticates the draft upload. The script builds locally, signs both binaries, checks signatures and compares all six uploaded digests. The optional Actions workflow only checks source.
+3. Review the draft, test setup and rollback, then approve publication manually as the latest stable release. Verify anonymous access to https://github.com/fresskmf/ModVI/releases/latest/download/latest.json and its setup URL. Never replace a published version. Updater signatures are separate from Windows Authenticode.
 
 ## Build Windows artifacts
 
