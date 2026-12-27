@@ -2,7 +2,7 @@ import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,Hi
 import {useEffect,useState,useRef} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
-import {Archive,Documents,Deployment,type Manifest} from "./Manifest";
+import {destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
 type Version={manifest?:Manifest;source:string;files:Record<string,string>};
 import Frameworks from "./Frameworks";
 import {checkRelease,labelFor,type Release} from "./releaseChecks";
@@ -120,7 +120,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  return()=>{active=false};
  },[model,refreshId]);
  const owned=new Set(mods.flatMap(([,m])=>Object.keys(m.files).flatMap(f=>[f,f+".disabled"])));
- const external=entries.map(e=>e.path.split("\\").join("/")).filter(f=>!f.toLowerCase().endsWith(".disabled")&&!f.includes("/.disabled/")&&(!f.startsWith("mods/")||!owned.has(f.slice(5))));
+ const external=entries.map(e=>e.path.split("\\").join("/")).filter(f=>!f.toLowerCase().endsWith(".disabled")&&!f.includes("/.disabled/")&&!owned.has(f.startsWith("plugins/")?":"+f:f.slice(5)));
  const warning=external.length?"Unmanaged files may remain active: "+external.join(", "):"";
  const visible=mods.filter(([id,m])=>{
  const release=checks[id],origin=m.official?.source||m.source;
@@ -162,13 +162,13 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <fieldset disabled={busy}>
  {reset?<aside className="workCard"><h2>Review permanent removal</h2><p>{reset.names.join(", ")}</p>
  <p>Removes these managed files, including tracked settings, and clears the last undo point. Shared files still in use, untracked files, archived originals and saved profiles stay. Create a backup in Settings first.</p>
- <div style={{maxHeight:280,overflow:"auto"}}>{reset.files.map(f=><div key={f}><code>mods/{f}</code></div>)}</div>
+ <div style={{maxHeight:280,overflow:"auto"}}>{reset.files.map(f=><div key={f}><code>{destination(f)}</code></div>)}</div>
  <div className="actions"><button onClick={()=>planReset(undefined)}>Cancel</button>
  <button onClick={()=>run("resetManaged",reset.id,reset.token,"Remove "+reset.names.length+" managed package(s) and their tracked settings? This has no one-click undo.")}>Confirm removal</button></div></aside>:<>
  {error.includes("Recover")&&<button onClick={()=>run("recover","",null,"Restore the previous files?")}>Recover</button>}
  {m?<div className="modPage">
  <button className="return" onClick={back}><ArrowLeft/> Back to {page}</button>
- <div className="modTitle"><Artwork key={id} mod={m} id={runner+id}/><div><small>{status(id,m)} · {m.official?"Personal build":"Native mod"}</small><h1>{m.name}</h1><span>{m.source.split(" · ")[1]||"Local version"} · {Object.keys(m.files).length} files</span></div>{favoriteButton(id)}{toggle(id,m)}</div>
+ <div className="modTitle"><Artwork key={id} mod={m} id={runner+id}/><div><small>{status(id,m)} · {m.official?"Personal build":m.manifest?.analysis?.method||"Native mod"}</small><h1>{m.name}</h1><span>{m.source.split(" · ")[1]||"Local version"} · {Object.keys(m.files).length} files</span></div>{favoriteButton(id)}{toggle(id,m)}</div>
  <div className="modTabs" aria-label="Mod sections">{["Overview","Release notes","Files","Settings","Versions","Personal builds","Licenses"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
  <aside className="tabBody">
  {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}

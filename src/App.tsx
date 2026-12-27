@@ -13,14 +13,13 @@ import "./App.css";
 
 type Entry = {owner?:string|null;path:string;kind:string;size:number;name?:string;version?:string;art?:string};
 const samples:Entry[]=[
- {path:"plugins/Modmee",kind:"VISE plugin",name:"Modmee Character Editor",version:"0.43.1",art:"pink",size:0},
+ {path:"plugins/example.asi",kind:"VISE plugin",name:"Example plugin",version:"1.0.0",art:"pink",size:0},
  {path:"mods/phonemod-v7.dll + casino.dll",kind:"Native mod",name:"VC Network",version:"1.4.1",art:"ocean",size:0},
  {path:"VISE",kind:"Framework",name:"VISE",version:"0.9.10",art:"violet",size:0}
 ];
 function owner(e:Entry){
  if(e.owner)return e.owner;
  const path=e.path.replace(/\\/g,"/").toLowerCase().replace("plugins/.disabled/","plugins/").replace(/\.disabled$/,"");
- if(["plugins/modmee.asi","plugins/modmee_core/modmee_core.dll"].includes(path))return "Modmee Character Editor · detected";
  if(/^plugins\/vise-(luau|menu|mnk|textures|vfs|console)\.asi$/.test(path))return "VISE · detected";
  return "Untracked"
 }

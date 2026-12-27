@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Manifest {
+    pub analysis: analysis::Analysis,
     pub folder: String,
     pub root: String,
     pub prefix: String,
@@ -132,8 +133,14 @@ pub fn plan(
         format!("{root}/")
     };
     let chosen = extras::recipe(files.clone(), root)?;
-    let (native_root, normalized) = normalize(chosen)?;
+    let analysis = analysis::inspect(&chosen, source)?;
+    let (native_root, normalized) = if analysis.external_only {
+        (String::new(), vec![])
+    } else {
+        analysis::mapped(chosen, &analysis)?
+    };
     let mut manifest = Manifest {
+        analysis,
         root: root.into(),
         prefix: prefix.into(),
         extras: extras.to_vec(),
@@ -161,7 +168,9 @@ pub fn plan(
             .ok_or("Unknown source mapping")?;
         item.kind = category(&rel).into();
         item.selectable = true;
-        if (archived(&rel) && !extras.contains(&original)) || omit.contains(&original) {
+        if (!manifest.analysis.plugin && archived(&rel) && !extras.contains(&original))
+            || omit.contains(&original)
+        {
             continue;
         }
         let f = if prefix.is_empty() {
@@ -170,10 +179,15 @@ pub fn plan(
             format!("{prefix}/{rel}")
         };
         valid(&f)?;
+        let f = if manifest.analysis.plugin {
+            format!("{}{}", analysis::PLUGINS, f)
+        } else {
+            f
+        };
         item.destination = Some(f.clone());
         data.push((f, b));
     }
-    if !data.iter().any(|(f, _)| category(f) == "Plugin") {
+    if !manifest.analysis.external_only && !data.iter().any(|(f, _)| category(f) == "Plugin") {
         return Err("At least one plugin must be selected.".into());
     }
     let repo = source

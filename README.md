@@ -2,7 +2,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.14
+## Windows preview · 0.9.15
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -25,7 +25,30 @@ Opening the managed library checks GitHub metadata for unpinned GitHub mods. Suc
 
 Queue a ZIP, download for review, inspect the staged files and approve installation separately. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
 
-VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The known Modmee dependency check does not cover every third-party mod.
+VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The detected ASI list is a hint. Check each plugin’s requirements.
+
+## Library snapshots and clean start
+
+In Settings, select Create backup and choose a parent folder outside the library and runner. Verify checks the file inventory, SHA-256 values and SQLite integrity. Use Restore a copy to create a fresh library, switch explicitly, then review Changes. Only restore trusted copies. A snapshot contains SQLite and archived packages. Back up game saves, external outputs and live settings separately. App preferences and custom artwork live in WebView storage.
+
+Changes → Clean start previews tracked files, including settings. Each mod also has Remove with settings. Normal uninstall keeps settings. Removal with settings clears one-click undo but retains archives and saved profiles. Estimate cleanup separately for unreferenced SQLite data. Review untracked files individually. Never assume every untracked file is safe to delete.
+
+## Installation methods
+
+Preview every destination before installing. A single plugins folder containing an ASI suggests a plugin payload. Setup or Install executables are offered separately. Publisher setup is advisable for migrations or special steps. Only choose managed deployment when direct copying is documented. A successful file check cannot confirm compatibility. For a manual upgrade, check release notes for obsolete files and required migrations.
+
+An archive can include a root-level `modvi-recipe.json`. Example for a fictional mod:
+
+```json
+{
+  "payload": "payload/editor/plugins",
+  "destination": "plugins",
+  "requires_vise": true,
+  "installer": "Install Example.exe"
+}
+```
+
+Only mods and plugins are accepted destinations. The optional version field must match the GitHub tag exactly. Omit it for local packages. Recipes cannot execute scripts, request deletions or choose arbitrary destinations. The method suggestion and remembered choice never grant permission to install.
 
 ## App updates
 
@@ -67,13 +90,13 @@ The scan lists DLL, ASI, Lua, Luau and .disabled files under mods and plugins, u
 
 Choose a library and VODKA folder, then select **Add mod**. Pick a ZIP or extracted folder containing a single mods directory, or a folder with loose DLL or ASI files. Review every file. Only use trusted packages. Close VODKA and the game and back up your saves first. Check the switches in VODKA after installation.
 
-ModVI keeps a receipt in SQLite. It refuses existing binaries and previews existing settings side by side with bundled defaults. It preserves your settings and checks again before copying. A failed copy triggers removal of newly created files. After an interruption, open Changes and review the proposed recovery. Modified files and pre-existing settings are left alone. Empty directories may remain. Local 7Z and RAR imports require 7-Zip. Modmee setup is a separate, confirmed external process. Check dependencies and activation manually. ZIP and extracted inputs are limited to 256 MiB and 4096 entries.
+ModVI keeps a receipt in SQLite. It refuses existing binaries and previews existing settings side by side with bundled defaults. It preserves your settings and checks again before copying. A failed copy triggers removal of newly created files. After an interruption, open Changes and review the proposed recovery. Modified files and pre-existing settings are left alone. Empty directories may remain. Local 7Z and RAR imports require 7-Zip. Check dependencies and activation manually. ZIP and extracted inputs are limited to 256 MiB and 4096 entries.
 
 ## GitHub imports
 
 Select **Add mod → Import from GitHub**. Paste a public repository URL such as https://github.com/boink821-ux/VCnetwork or a release page ending in /releases/tag/v1.4.1. Repository links use the latest stable release. Choose a published ZIP asset to download it into memory for inspection. Auto-generated source archives are excluded. GitHub rate limits apply.
 
-The importer checks the asset length and any published SHA-256 digest. A matching checksum does not prove a mod is trustworthy. The native installer still requires your confirmation. A Modmee setup ZIP needs separate setup.
+The importer checks the asset length and any published SHA-256 digest. A matching checksum does not prove a mod is trustworthy. The native installer still requires your confirmation.
 
 ## Package storage in 0.9.9
 
@@ -85,7 +108,7 @@ Back up the entire library folder before upgrading. Open older builds against a 
 4. For a pre-0.9.9 package, open **Library → mod → Files → Preview migration**. This uses current tracked content, not a reconstruction of the downloaded ZIP. Resolve external edits first. Confirm the plan to create the library copy and remove the selected files from the runner. Use Versions to restore the prior layout. Older snapshots retain their prior layouts and may conflict with later installs.
 5. Open **Inventory → By mod** to see managed and library-only files together. Physical shows scanned plugins and tracked companions. Use **Original package** to browse retained files. Overview, Release notes and Licenses show recognized bundled text documents.
 
-The VISE and Modmee guided installers retain their own layouts. Their external file operations are outside the native package manifest. No virtual filesystem, hard links or background process are required.
+VISE and external installers retain their own layouts. Their external file operations are outside the native package manifest. No virtual filesystem, hard links or background process are required.
 
 ## ModVI 0.9.9 workflows
 
@@ -97,8 +120,8 @@ Back up your library before upgrading. Older app versions cannot preserve all 0.
 - **Changes** lets you adopt or revert changes and recover interrupted installs. Cleanup requires approval. The default limit is three versions including the current one. Protected files stay available. Space is returned for reuse inside SQLite and the database file may stay the same size.
 - **Profiles** keeps versions, settings and enablement. Vanilla disables managed mods only. Review the list of detected external files. Exported JSON identifies a retained snapshot in this library for this runner. Keep the database. Old JSON lists still require matching installed records.
 - **Personal builds** on a mod page links a packaged output directory. Use your own tools to build, then refresh the preview. Each personal build has a content ID. Switch builds with independent settings and return to the original to apply upstream updates. Use the mod’s Settings tab to edit tracked UTF-8 settings up to 512 KiB. One previous edit is available for undo.
-- **Frameworks** shows VISE core files, known dependents, ViceHook compatibility and experimental Keystone tools. Install VISE or update it using the publisher’s checksum-verified Windows bundle after confirmation. Close the game and launcher first. External installers may replace the runner’s proxy and are outside ModVI rollback. Verify latest files to identify an existing matching version. A file match cannot prove in-game loading.
-- **Add mod** accepts GitHub repositories, tag pages, public GitHub release ZIP URLs, local archives and directories. Modmee Universal packages open guided setup automatically. Extract the Universal ZIP separately and retain it for Undo. Confirm the editor opens in game.
+- **Frameworks** shows VISE core files, detected ASI plugins, ViceHook compatibility and experimental Keystone tools. Install VISE or update it using the publisher’s checksum-verified Windows bundle after confirmation. Close the game and launcher first. External installers may replace the runner’s proxy and are outside ModVI rollback. Verify latest files to identify an existing matching version. A file match cannot prove in-game loading.
+- **Add mod** accepts GitHub repositories, tag pages, public GitHub release ZIP URLs, local archives and directories. Review the detected method and keep extracted setup files for publisher undo.
 
 ## Runner migration and Keystone
 

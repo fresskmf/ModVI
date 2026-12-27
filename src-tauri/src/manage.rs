@@ -130,7 +130,7 @@ fn check_owners(mods: &BTreeMap<String, Mod>) -> Result<()> {
     let mut paths = BTreeMap::new();
     for m in mods.values() {
         for (f, h) in &m.files {
-            valid(f)?;
+            analysis::validate_key(f)?;
             if let Some((prev, hash)) = paths.insert(f.to_lowercase(), (f, h)) {
                 if !shareable(f) || prev != f || hash != h {
                     return Err(format!(
@@ -242,7 +242,10 @@ fn deploy(
         }
         let actual = read(root, f)?;
         if actual.as_ref().map(|v| digest(v)) != old.get(f).cloned() {
-            return Err(format!("Conflict at mods/{f}. Rescan and review changes."));
+            return Err(format!(
+                "Conflict at {}. Rescan and review changes.",
+                analysis::location(f)
+            ));
         }
         if let Some(data) = actual {
             store(db, &data)?;
@@ -1015,6 +1018,11 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 &m.manifest.extras,
                 &m.manifest.omit,
             )?;
+            if manifest.analysis.external_only
+                || manifest.analysis.plugin != m.manifest.analysis.plugin
+            {
+                return Err("Installation method changed. Review through Add mod.".into());
+            }
             vault::save(library, &source, &manifest, &original)?;
             let mut files = Files::new();
             for (f, b) in data {
@@ -1573,7 +1581,7 @@ pub fn inventory_owners(db: &Connection, root: &Path) -> Result<BTreeMap<String,
     }
     let mut owners = BTreeMap::new();
     let mut record = |f: &str, name: &str| {
-        let p = format!("mods/{}", f.replace('\\', "/").to_lowercase());
+        let p = analysis::location(f).to_lowercase();
         owners
             .entry(p.clone())
             .and_modify(|n: &mut String| {
@@ -1728,7 +1736,7 @@ pub fn logical_inventory(runner: PathBuf, library: PathBuf) -> Result<Vec<Value>
     for (id, m) in &lib.mods {
         let mut files = vec![];
         for f in m.files.keys() {
-            let disk = placed(m, f).map(|rel| format!("mods/{rel}"));
+            let disk = placed(m, f).map(|rel| analysis::location(&rel));
             files.push(json!({"path":f,"disk":disk,"kind":vault::category(f)}));
         }
         for (f, item) in &m.manifest.items {

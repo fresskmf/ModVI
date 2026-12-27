@@ -3,7 +3,8 @@ import {invoke} from "@tauri-apps/api/core";
 import {FileText,FolderOpen,PackageCheck,ChevronDown} from "lucide-react";
 
 type Item={kind:string;hash:string;bytes:number;destination:string|null;selectable:boolean};
-export type Manifest={folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
+export const destination=(path:string)=>path.startsWith(":plugins/")?path.slice(1):"mods/"+path;
+export type Manifest={analysis?:{method:string;reason:string;installers:string[];external_only:boolean;plugin:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
 export type Plan={root:string;prefix:string;extras:string[];omit:string[]};
 type Props={manifest:Manifest;onReview?:(plan:Plan)=>void;dirty?:(changed:boolean)=>void};
 export function Deployment({manifest,onReview,dirty}:Props){
@@ -20,7 +21,7 @@ export function Deployment({manifest,onReview,dirty}:Props){
  <div className="groupHead"><b><PackageCheck/>Deployment plan</b><small>{rows.length-archived} to runner · {archived} library only</small></div>
  <div className="mapping">{rows.map(([f,item])=><div key={f}>
  {onReview&&editing&&item.selectable&&<input type="checkbox" aria-label={"Deploy "+f} checked={selected.includes(f)} onChange={e=>{choose(e.target.checked?[...selected,f]:selected.filter(x=>x!==f));dirty?.(true)}}/>}
- <div><code>{f}</code><small>{item.kind} · {item.destination?"mods/"+item.destination:"Library only"}</small></div>
+ <div><code>{f}</code><small>{item.kind} · {item.destination?destination(item.destination):"Library only"}</small></div>
  </div>)}</div>
  {onReview&&<>
  <p>Keep required assets and license notices with the mod. Review unfamiliar files before approving.</p>

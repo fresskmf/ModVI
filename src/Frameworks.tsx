@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {Puzzle,ChevronRight,ChevronDown,RefreshCw,Download,GitCompare,FolderOpen} from "lucide-react";
 
-type Status={fingerprint:string;missing:string[];total:number;editor:boolean;vice:boolean;off:boolean};
+type Status={fingerprint:string;missing:string[];total:number;dependents:string[];vice:boolean;off:boolean};
 export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{updates?:boolean;refreshId?:number;runner:string;compact?:boolean;manage?:()=>void}){
  const [status,set]=useState<Status>(),[working,busy]=useState(false),[report,show]=useState(""),[error,fail]=useState("");
  const [expanded,expand]=useState(false);
@@ -62,12 +62,12 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
    </div><p>{updates?"Framework · Managed separately by the official installer.":"Shared loader for ASI plugins and Luau scripts."}</p></div>
    {installButton}
   </div>
-  {status?.editor&&(!installed||status.off)&&<p className="warn">Modmee was detected. It needs VISE. Check the core files and proxy before playing.</p>}
+  {!!status?.dependents.length&&(!installed||status.off)&&<p className="warn">ASI plugins were detected. They may need VISE. Check the core files and proxy before playing.</p>}
   {installed&&!verifiedVersion&&<p>Compare with latest to verify the installed files before deciding whether to update.</p>}
   {status?.off&&<p className="warn">Review the disabled proxy in your launcher before installing.</p>}
   <div className="frameworkFacts">
    <div><small>Included compatibility</small><strong>ViceHook &amp; ScriptHook VI</strong></div>
-   <div><small>Known dependents</small><strong>{!status?"Unknown":status.editor?"Modmee Character Editor":"None detected"}</strong></div>
+   <div><small>Detected ASI plugins</small><strong>{!status?"Unknown":status.dependents.join(", ")||"None detected"}</strong></div>
    <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>
     <span><small>Core files</small><strong>{status?(status.total-status.missing.length)+" of "+status.total+" detected":"Check installation"}</strong></span><ChevronDown/>
    </button>

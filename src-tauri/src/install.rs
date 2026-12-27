@@ -1,9 +1,11 @@
+#[path = "analysis.rs"]
+pub mod analysis;
 #[path = "extras.rs"]
 pub mod extras;
-#[path = "snapshot.rs"]
-pub mod snapshot;
 #[path = "manage.rs"]
 pub mod manage;
+#[path = "snapshot.rs"]
+pub mod snapshot;
 #[path = "vault.rs"]
 pub mod vault;
 use super::{database, err, library_file};
@@ -222,9 +224,10 @@ fn normalize(files: Payload) -> Result<(String, Payload)> {
     Ok((prefix, out))
 }
 fn target(runner: &Path, rel: &str) -> Result<PathBuf> {
-    valid(rel)?;
+    analysis::validate_key(rel)?;
     let mut path = runner.to_owned();
-    for part in std::iter::once("mods").chain(rel.split('/')) {
+    let location = analysis::location(rel);
+    for part in location.split('/') {
         path.push(part);
         match fs::symlink_metadata(&path) {
             Ok(m) if linked(&m) => return Err(format!("Linked destination: {}", path.display())),
@@ -243,7 +246,8 @@ fn validate(runner: &Path, files: &[String]) -> Result<()> {
         let dst = target(runner, f)?;
         if dst.try_exists().map_err(err)? {
             return Err(format!(
-                "Already exists: mods/{f}. No files will be overwritten."
+                "Already exists: {}. No files will be overwritten.",
+                analysis::location(f)
             ));
         }
     }
@@ -267,9 +271,6 @@ fn guided_kind(files: &Payload) -> Option<&'static str> {
             p == wanted || p.ends_with(&format!("/{wanted}"))
         })
     };
-    if contains("install modmee.exe") && contains("payload/editor/plugins/modmee.asi") {
-        return Some("modmee");
-    }
     if contains("install-vise.cmd") && contains("vise_core.dll") {
         return Some("vise");
     }
@@ -277,13 +278,6 @@ fn guided_kind(files: &Payload) -> Option<&'static str> {
 }
 #[test]
 fn guided_detection() {
-    assert_eq!(
-        guided_kind(&vec![
-            ("Install Modmee.exe".into(), vec![]),
-            ("payload/editor/plugins/modmee.asi".into(), vec![])
-        ]),
-        Some("modmee")
-    );
     assert_eq!(
         guided_kind(&vec![
             ("bin/Install-VISE.cmd".into(), vec![]),
@@ -459,6 +453,9 @@ fn validate_preview(runner: &Path, receipt: &Receipt, kept: &[Existing]) -> Resu
 }
 fn apply(pack: Package) -> Result<()> {
     let _guard = manage::LOCK.lock().map_err(err)?;
+    if pack.preview.manifest.analysis.external_only {
+        return Err("This package requires its installer.".into());
+    }
     if let Some(problem) = pack.preview.conflict {
         return Err(problem);
     }
@@ -632,6 +629,41 @@ mod tests {
             ("release/mods/catalog/pic.png".into(), vec![2]),
             ("Credits/test.txt".into(), vec![3]),
         ]
+    }
+    #[test]
+    fn plugin_payload_is_scoped_and_settings_survive() {
+        let (r, l) = dirs();
+        let files = vec![
+            ("Install Example.exe".into(), vec![9]),
+            ("payload/editor/plugins/Example.asi".into(), vec![1]),
+            ("payload/editor/plugins/core/helper.exe".into(), vec![2]),
+            ("payload/editor/plugins/Example.ini".into(), vec![3]),
+        ];
+        let state = Pending::default();
+        fs::create_dir(r.path().join("plugins")).unwrap();
+        fs::write(r.path().join("plugins/Example.ini"), [8]).unwrap();
+        let plan = prepare(
+            &state,
+            r.path().into(),
+            l.path().into(),
+            "Example".into(),
+            files,
+        )
+        .unwrap();
+        assert_eq!(plan.manifest.analysis.installers.len(), 1);
+        assert_eq!(plan.kept.len(), 1);
+        assert_eq!(plan.receipt.files.len(), 3);
+        apply(state.0.lock().unwrap().take().unwrap()).unwrap();
+        assert_eq!(fs::read(r.path().join("plugins/Example.ini")).unwrap(), [8]);
+        assert_eq!(
+            fs::read(r.path().join("plugins/core/helper.exe")).unwrap(),
+            [2]
+        );
+        assert!(!r.path().join("mods").exists());
+        assert_eq!(
+            manage::inventory_owners(&open_db(l.path()).unwrap(), r.path()).unwrap()["plugins/example.asi"],
+            "Example"
+        );
     }
     #[test]
     fn archive_and_preview() {

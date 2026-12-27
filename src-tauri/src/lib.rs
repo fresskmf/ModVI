@@ -381,7 +381,7 @@ pub fn run() {
             install::install_native,
             install::history,
             install::extras::drop_package,
-            install::extras::guide,
+            install::analysis::stage_setup,
             install::manage::manage,
             install::manage::logical_inventory,
             runner_label,

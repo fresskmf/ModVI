@@ -379,11 +379,6 @@ mod tests {
 fn dependency_zip(kind: &str) -> Result<(String, Asset)> {
     let (repo, prefix, suffix) = match kind {
         "vise" => ("letilav0/VISE", "VISE-Runner-Bundle-", "-windows-x64.zip"),
-        "modmee" => (
-            "Modmee/modmee-character-editor",
-            "ModmeeCharacterEditor-",
-            "-Universal.zip",
-        ),
         _ => return Err("Unknown dependency.".into()),
     };
     let r = lookup(&client()?, &format!("https://github.com/{repo}"))?;
@@ -411,7 +406,7 @@ pub async fn dependency(
 ) -> Result<String> {
     use std::io::Write;
     use tauri_plugin_dialog::DialogExt;
-    let vise = kind == "vise";
+
     let (source, asset) = tauri::async_runtime::spawn_blocking(move || dependency_zip(&kind))
         .await
         .map_err(err)??;
@@ -441,19 +436,11 @@ pub async fn dependency(
     if compare {
         let files = zip_files(Cursor::new(bytes))?;
         let mut results = vec![source];
-        for path in crate::install::extras::required(vise) {
-            let checks = if vise {
-                format!("/{path}")
-            } else {
-                format!("payload/editor/{path}")
-            };
-            let expected = files.iter().find(|(f, _)| {
-                if vise {
-                    f.ends_with(&checks) || f == path
-                } else {
-                    f == &checks
-                }
-            });
+        for path in crate::install::extras::required() {
+            let checks = format!("/{path}");
+            let expected = files
+                .iter()
+                .find(|(f, _)| f.ends_with(&checks) || f == path);
             let state = match expected {
                 None => "Unknown bundle layout",
                 Some((_, b)) => match std::fs::read(runner.join(path)) {
@@ -496,19 +483,15 @@ pub async fn dependency(
 #[test]
 #[ignore = "Downloads release assets to memory only"]
 fn verify_dependency_layouts() {
-    for kind in ["vise", "modmee"] {
+    for kind in ["vise"] {
         let (source, asset) = dependency_zip(kind).unwrap();
         let files = download(&asset).unwrap();
         if kind == "vise" {
             let dir = tempfile::tempdir().unwrap();
             stage_vise(dir.path(), files.clone()).unwrap();
         }
-        for path in crate::install::extras::required(kind == "vise") {
-            let suffix = if kind == "vise" {
-                format!("/{path}")
-            } else {
-                format!("payload/editor/{path}")
-            };
+        for path in crate::install::extras::required() {
+            let suffix = format!("/{path}");
             assert!(
                 files.iter().any(|(f, _)| f.ends_with(&suffix) || f == path),
                 "{source} missing {path}"
@@ -562,10 +545,10 @@ pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
     if crate::runner_name(&runner).is_none() {
         return Err("Select a supported runner folder.".into());
     }
-    let missing = crate::install::extras::presence(&runner, true);
+    let missing = crate::install::extras::presence(&runner);
     let fingerprint = if missing.is_empty() {
         let mut hasher = Sha256::new();
-        for path in crate::install::extras::required(true) {
+        for path in crate::install::extras::required() {
             let mut input = std::fs::File::open(runner.join(path))
                 .map_err(err)?
                 .take(MAX);
@@ -575,10 +558,20 @@ pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
     } else {
         String::new()
     };
-    let editor = runner.join("plugins/modmee.asi").is_file()
-        || runner.join("plugins/.disabled/modmee.asi").is_file();
+    let plugins = runner.join("plugins");
+    let dependents: Vec<String> = std::fs::read_dir(plugins)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("asi"))
+        })
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
     Ok(
-        serde_json::json!({"fingerprint":fingerprint,"missing":missing,"total":crate::install::extras::required(true).len(),"editor":editor,"vice":runner.join("ViceHook.dll").is_file(),"off":runner.join("xinput1_4.dll.off").exists()||runner.join("xinput1_4.dll.disabled").exists()}),
+        serde_json::json!({"fingerprint":fingerprint,"missing":missing,"total":crate::install::extras::required().len(),"dependents":dependents,"vice":runner.join("ViceHook.dll").is_file(),"off":runner.join("xinput1_4.dll.off").exists()||runner.join("xinput1_4.dll.disabled").exists()}),
     )
 }
 fn stage_vise(base: &std::path::Path, files: Payload) -> Result<PathBuf> {
@@ -663,7 +656,7 @@ pub async fn install_vise(app: tauri::AppHandle, runner: PathBuf) -> Result<Stri
                 .as_nanos()
         ));
         std::fs::create_dir(&temp).map_err(err)?;
-        let targets: Vec<_> = crate::install::extras::required(true)
+        let targets: Vec<_> = crate::install::extras::required()
             .iter()
             .map(|p| {
                 let bytes = files

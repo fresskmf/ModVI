@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.15 — Installation analysis and method selection
+
+- Analyze package layouts and declarative recipes, including ASI payloads under plugins and optional setup executables.
+- Choose managed deployment or extract for publisher setup. Reuse the last method where available. VISE remains a dedicated framework.
+
 ## 0.9.14 — Library recovery and clean start
 
 - Create and verify snapshots in Settings, restore to a new library and explicitly switch to the restored copy.

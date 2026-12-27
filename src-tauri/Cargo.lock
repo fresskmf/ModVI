@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "modvi"
-version = "0.9.14"
+version = "0.9.15"
 dependencies = [
  "reqwest 0.12.28",
  "rusqlite",
