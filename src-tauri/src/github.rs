@@ -412,6 +412,10 @@ fn verify_dependency_layouts() {
     for kind in ["vise", "modmee"] {
         let (source, asset) = dependency_zip(kind).unwrap();
         let files = download(&asset).unwrap();
+        if kind == "vise" {
+            let dir = tempfile::tempdir().unwrap();
+            stage_vise(dir.path(), files.clone()).unwrap();
+        }
         for path in crate::install::extras::required(kind == "vise") {
             let suffix = if kind == "vise" {
                 format!("/{path}")
@@ -424,4 +428,202 @@ fn verify_dependency_layouts() {
             );
         }
     }
+}
+#[tauri::command]
+pub async fn zip_link(
+    state: tauri::State<'_, Pending>,
+    runner: PathBuf,
+    library: PathBuf,
+    link: String,
+) -> Result<Preview> {
+    let url = Url::parse(&link).map_err(err)?;
+    if !allowed(&url)
+        || url.host_str() != Some("github.com")
+        || !url.path().contains("/releases/download/")
+        || !url.path().to_lowercase().ends_with(".zip")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Use a public GitHub release asset URL ending in .zip.".into());
+    }
+    let parts: Vec<_> = url.path().trim_start_matches('/').split('/').collect();
+    if parts.len() != 6 || parts[2] != "releases" || parts[3] != "download" {
+        return Err("Expected a GitHub release ZIP link.".into());
+    }
+    let repo = format!("https://github.com/{}/{}", parts[0], parts[1]);
+    let tag = parts[4].to_string();
+    let path = url.path().to_owned();
+    let (source, files) = tauri::async_runtime::spawn_blocking(move || -> Result<_> {
+        let release = lookup(&client()?, &format!("{repo}/releases/tag/{tag}"))?;
+        let asset = release
+            .assets
+            .iter()
+            .find(|a| Url::parse(&a.browser_download_url).is_ok_and(|u| u.path() == path))
+            .ok_or("Asset not found on this release.")?;
+        Ok((
+            format!("{repo} · {} · {}", release.tag_name, asset.name),
+            download(asset)?,
+        ))
+    })
+    .await
+    .map_err(err)??;
+    prepare(&state, runner, library, source, files)
+}
+
+#[tauri::command]
+pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
+    if crate::runner_name(&runner).is_none() {
+        return Err("Select a supported runner folder.".into());
+    }
+    let missing = crate::install::extras::presence(&runner, true);
+    let fingerprint = if missing.is_empty() {
+        let mut hasher = Sha256::new();
+        for path in crate::install::extras::required(true) {
+            let mut input = std::fs::File::open(runner.join(path))
+                .map_err(err)?
+                .take(MAX);
+            std::io::copy(&mut input, &mut hasher).map_err(err)?;
+        }
+        format!("{:x}", hasher.finalize())
+    } else {
+        String::new()
+    };
+    let editor = runner.join("plugins/modmee.asi").is_file()
+        || runner.join("plugins/.disabled/modmee.asi").is_file();
+    Ok(
+        serde_json::json!({"fingerprint":fingerprint,"missing":missing,"total":crate::install::extras::required(true).len(),"editor":editor,"vice":runner.join("ViceHook.dll").is_file(),"off":runner.join("xinput1_4.dll.off").exists()||runner.join("xinput1_4.dll.disabled").exists()}),
+    )
+}
+fn stage_vise(base: &std::path::Path, files: Payload) -> Result<PathBuf> {
+    use std::io::Write;
+    let scripts: Vec<_> = files
+        .iter()
+        .filter(|(p, _)| p.ends_with("/Install-VISE.cmd"))
+        .collect();
+    if scripts.len() != 1 {
+        return Err("Unexpected VISE installer layout.".into());
+    }
+    let folder = scripts[0]
+        .0
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    if !folder.starts_with("VISE-Runner-Bundle-") || !folder.ends_with("-windows-x64") {
+        return Err("Unknown VISE package.".into());
+    }
+    for (p, bytes) in files {
+        let rel = p
+            .strip_prefix(&format!("{folder}/"))
+            .ok_or("Unexpected file outside the VISE bundle.")?;
+        if rel.is_empty()
+            || rel.contains('\\')
+            || rel.contains(':')
+            || rel.split('/').any(|v| matches!(v, "" | "." | ".."))
+        {
+            return Err("Unexpected bundle path.".into());
+        }
+        let dest = base.join(rel);
+        std::fs::create_dir_all(dest.parent().ok_or("Invalid bundle path")?).map_err(err)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(dest)
+            .map_err(err)?;
+        file.write_all(&bytes).map_err(err)?;
+    }
+    if !base.join("Install-VISE.cmd").is_file() || !base.join("vise_core.dll").is_file() {
+        return Err("Incomplete VISE bundle.".into());
+    }
+    Ok(base.to_owned())
+}
+#[tauri::command]
+pub async fn install_vise(app: tauri::AppHandle, runner: PathBuf) -> Result<String> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+    if crate::runner_name(&runner).is_none() || !runner.is_absolute() {
+        return Err("Runner unavailable.".into());
+    }
+    let dest = runner.to_str().ok_or("Unsupported folder name")?.to_owned();
+    if dest.starts_with("\\\\")
+        || dest.contains(['"', '%', '!', '&', '|', '^', '<', '>', '\r', '\n'])
+    {
+        return Err("This path needs manual setup. Download the Windows bundle instead.".into());
+    }
+    if runner.join("xinput1_4.dll.off").exists() || runner.join("xinput1_4.dll.disabled").exists() {
+        return Err("Disabled proxy detected. Review it in the launcher before installing.".into());
+    }
+    let (source, asset) = tauri::async_runtime::spawn_blocking(|| dependency_zip("vise"))
+        .await
+        .map_err(err)??;
+    if asset.digest.is_none() {
+        return Err("No published checksum. Review the official release manually.".into());
+    }
+    if !app.dialog().message(format!("{source}\n{}\nDownload, verify and run the publisher’s Install-VISE.cmd for {}?\nClose the game and launcher. This modifies the runner and may replace its xinput1_4.dll. ModVI cannot undo external setup.",asset.name,dest)).buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel).blocking_show(){return Ok("Canceled.".into())}
+    let parent = app
+        .path()
+        .app_local_data_dir()
+        .map_err(err)?
+        .join("installers");
+    tauri::async_runtime::spawn_blocking(move || {
+        let files = download(&asset)?;
+        std::fs::create_dir_all(&parent).map_err(err)?;
+        let temp = parent.join(format!(
+            "vise-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(err)?
+                .as_nanos()
+        ));
+        std::fs::create_dir(&temp).map_err(err)?;
+        let targets: Vec<_> = crate::install::extras::required(true)
+            .iter()
+            .map(|p| {
+                let bytes = files
+                    .iter()
+                    .find(|(f, _)| f.ends_with(&format!("/{p}")))
+                    .ok_or("Unsupported VISE bundle layout.")?;
+                Ok((runner.join(p), Sha256::digest(&bytes.1)))
+            })
+            .collect::<Result<_>>()?;
+        stage_vise(&temp, files)?;
+        let shell = PathBuf::from(std::env::var_os("WINDIR").ok_or("Windows folder unavailable")?)
+            .join("System32/cmd.exe");
+        let status = std::process::Command::new(shell)
+            .current_dir(&temp)
+            .args(["/d", "/v:off", "/c", "Install-VISE.cmd", "/install", &dest])
+            .status()
+            .map_err(err)?;
+        let ok = status.success()
+            && targets
+                .iter()
+                .all(|(p, hash)| std::fs::read(p).is_ok_and(|v| Sha256::digest(v) == *hash));
+        Ok(format!(
+            "{source} · {}. Setup retained at {}",
+            if ok {
+                "Core files verified"
+            } else {
+                "Installation unconfirmed. Review installer output"
+            },
+            temp.display()
+        ))
+    })
+    .await
+    .map_err(err)?
+}
+#[test]
+fn isolated_vise_staging() {
+    let folder = tempfile::tempdir().unwrap();
+    let data = vec![
+        (
+            "VISE-Runner-Bundle-1-windows-x64/Install-VISE.cmd".into(),
+            vec![],
+        ),
+        (
+            "VISE-Runner-Bundle-1-windows-x64/vise_core.dll".into(),
+            vec![1],
+        ),
+    ];
+    assert!(stage_vise(folder.path(), data).is_ok());
+    assert!(stage_vise(folder.path(), vec![]).is_err());
 }

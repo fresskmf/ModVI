@@ -1,10 +1,11 @@
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import Packages from "./Packages";
+import Frameworks from "./Frameworks";
 import AddMod from "./AddMod";
 import metadata from "../package.json";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Download, GitFork, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
+import { Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
 import "./App.css";
 
 type Entry = {path:string;kind:string;size:number;name?:string;version?:string;art?:string};
@@ -37,7 +38,7 @@ export default function App(){
  }
  const [drop,setDrop]=useState("");
  useEffect(()=>{if(!isTauri())return;const off=getCurrentWebview().onDragDropEvent(({payload})=>{
- if(payload.type!=="drop"||adding)return;
+ if(payload.type!=="drop")return;
  if(!runner||!library||payload.paths.length!==1){setError("Set up both folders and drop one package at a time.");return}
  setDrop(payload.paths[0]);setAdding(true)
  });return()=>{void off.then(fn=>fn())}},[runner,library,adding]); const [revision,bump]=useState(0);
@@ -46,7 +47,7 @@ export default function App(){
  const all=demo?samples:entries;
  const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
- const navigate=(p:string)=>{setPage(p);setQuery("");setFull(false);select("")};
+ const navigate=(p:string)=>{if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
  useEffect(()=>{
    let active=true;
    setEntries([]);setError("");setBusy(!!runner);
@@ -79,19 +80,18 @@ export default function App(){
  return <div className={compact?"app compact":"app"}>
    <nav><div className="logo"><img src="/mark.svg" alt="ModVI"/><strong>Mod<span>VI</span></strong></div>
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
-   {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("My Forks",<GitFork/>)}{nav("Inventory",<Box/>)}{nav("Favorites",<Star/>)}
-   <div className="push"/>{nav("Settings",<Settings/>)}<small>{metadata.version}</small></nav>
-   <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":"ModVI "+metadata.version}</small>
-   <button disabled={busy} onClick={()=>navigate("Settings")}><FolderOpen/> Folders</button>
+   {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("Frameworks",<Puzzle/>)}<div className="push"/>{nav("Inventory",<Box/>)}
+   {nav("Settings",<Settings/>)}<small>{metadata.version}</small></nav>
+   <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?"Sample library":page==="Inventory"?"Local inventory":""}</small>
+
    <button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Settings");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {adding&&<AddMod runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
+   {adding&&<AddMod frameworks={()=>{setAdding(false);setDrop("");navigate("Frameworks")}} runner={runner} library={library} drop={drop} close={()=>{setDrop("");setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {(["Updates","Changes","Profiles","My Forks"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library+revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
+   {page==="Frameworks"?<section className="setup"><h1>Frameworks</h1>{runner?<Frameworks runner={runner}/>:<button onClick={()=>navigate("Settings")}>Select a runner in Settings</button>}<aside><h2>Keystone · experimental</h2><p>Inspect manifests in the game folder. Doctor uses Keystone’s own configured game and port. Native launch stays unchanged.</p>
+ <div className="line"><button disabled={busy} onClick={()=>inspect(false)}>Read manifests</button><button disabled={busy} onClick={()=>inspect(true)}>Run doctor…</button></div>
+ {report&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report}</pre>}</aside></section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&runner&&library))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Manage packages</h1><p>Select a library and runner folder first.</p><button onClick={()=>navigate("Settings")}>Choose folders</button></section>):page==="Settings"?<section className="setup"><h1>Set up ModVI</h1>
  <label className="pref"><input type="checkbox" defaultChecked={pref("art")!=="off"} onChange={e=>save("art",e.target.checked?"on":"off")}/>Load public GitHub artwork</label>
  <label className="pref"><input type="checkbox" defaultChecked={pref("motion")!=="off"} onChange={e=>{save("motion",e.target.checked?"on":"off");document.body.classList.toggle("still",!e.target.checked)}}/>Interface motion</label><p>Choose your folders independently. You can inspect a runner without creating a library.</p>
-   <aside><h2>Keystone · experimental</h2><p>Inspect manifests in the game folder. Doctor uses Keystone’s own configured game and port. Native launch stays unchanged.</p>
- <div className="line"><button disabled={busy} onClick={()=>inspect(false)}>Read manifests</button><button disabled={busy} onClick={()=>inspect(true)}>Run doctor…</button></div>
- {report&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report}</pre>}</aside>
  {[true,false].map(isLib=><aside key={String(isLib)}><h2>{isLib?"Library folder":"Runner installation"}</h2>
    <p>{isLib?"Select an empty folder outside the game or reopen a ModVI library. ModVI creates modvi.db here for inventory snapshots.":"Select a folder containing vodka.exe, vodka-continued.exe or larp-launcher.exe. Continued and LARP support is experimental. Verify the native mods layout first. ModVI reads file names and sizes in mods and plugins. It never runs these files."}</p>
    <code>{(isLib?library:runner)||"No folder selected"}</code>
@@ -100,6 +100,7 @@ export default function App(){
    <button onClick={()=>navigate("Library")}><ArrowLeft/> Return to library</button></section>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
    <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
+   {page==="Inventory"&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
    <div className="tools"><h2>{page==="Favorites"?page:demo?"Mods":"Files"}</h2><div className="push"/>
    <label><Search/><input aria-label="Search" placeholder="Search library" value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
    <div className="switch">{[["List",List],["Grid",LayoutGrid],["Table",Table2]].map(([v,Icon])=><button key={String(v)} aria-label={String(v)} title={String(v)} aria-pressed={view===v} onClick={()=>{setView(String(v));save("view",String(v))}}><Icon/></button>)}</div>

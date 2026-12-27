@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.6 — Focused library and framework setup
+
+- Browse compact rows, cards or a table. Filter favorites, personal builds and disabled mods. Open a mod for Overview, Release notes, Files, Settings, Versions and Personal builds.
+- Filter Updates to actionable checks, consolidate file recovery and activity in Changes and keep profile actions in Profiles.
+- Add a VISE status row, approved official installer handoff, core file checks and a Frameworks page with bundled capabilities and experimental Keystone tools.
+- Detect guided packages during import. Accept direct GitHub release ZIP links. Show advanced folder rules after inspection errors.
+
 ## 0.9.5 — Native switches and personal builds
 
 - Combine package management in Library and keep file-level troubleshooting in Inventory. Add Updates, Changes, Profiles and My Forks.

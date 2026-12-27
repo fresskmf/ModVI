@@ -34,25 +34,26 @@ Select **Add mod → Import from GitHub**. Paste a public repository URL such as
 
 The importer checks the asset length and any published SHA-256 digest. A matching checksum does not prove a mod is trustworthy. The native installer still requires your confirmation. A Modmee setup ZIP needs separate setup.
 
-## ModVI 0.9.5 workflows
+## ModVI 0.9.6 workflows
 
 Back up your library before upgrading. Older app versions cannot preserve all 0.9.5 metadata. Close the game and launcher before applying changes. Use the original launcher for gameplay.
 
-- **Library** groups managed files by package. Inventory lists scanned files separately. Track only files belonging to your mod.
+- **Library** groups managed files by package. Inventory lists scanned files separately. Larger controls are on the mod page. Select Changes to track existing files. Favorites, My Forks and Disabled are Library filters.
 - **Native switches** use VODKA’s [disabled filename convention](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/src/branch/main/launcher/src-tauri/src/mods.rs) for top-level DLL and ASI files. ModVI verifies and writes the target names through its recovery journal and keeps companion files. It leaves the launcher’s saved profile JSON alone. Other layouts use removal and restoration from the library. A deployed plugin still needs native loading enabled.
 - **Updates** checks GitHub releases when the management views load. Review the asset, tag and staged files before applying. A different tag may be older. Pins, prereleases and rollback history are per package.
 - **Changes** lets you adopt or revert changes and recover interrupted installs. Cleanup requires approval. The default limit is three versions including the current one. Protected files stay available. Space is returned for reuse inside SQLite and the database file may stay the same size.
 - **Profiles** keeps versions, settings and enablement. Vanilla disables managed mods only. Review the list of detected external files. Exported JSON identifies a retained snapshot in this library for this runner. Keep the database. Old JSON lists still require matching installed records.
-- **My Forks** links a packaged output directory. Use your own tools to build, then refresh the preview. Each personal build has a content ID. Switch builds with independent settings and return to the original to apply upstream updates. Use Details in Library to edit tracked UTF-8 settings up to 512 KiB. One previous edit is available for undo.
-- **Add mod → Modmee and VISE setup** detects expected files. Approve a Windows bundle or Universal ZIP, extract it separately and follow the author’s setup directions. Keep the extracted Modmee folder for its installer and undo. Verify latest compares specific binaries to a fresh approved release download. A different file may be an older version. Confirm the editor opens in game separately.
+- **Personal builds** on a mod page links a packaged output directory. Use your own tools to build, then refresh the preview. Each personal build has a content ID. Switch builds with independent settings and return to the original to apply upstream updates. Use the mod’s Settings tab to edit tracked UTF-8 settings up to 512 KiB. One previous edit is available for undo.
+- **Frameworks** shows VISE core files, known dependents, ViceHook compatibility and experimental Keystone tools. Install VISE or update it using the publisher’s checksum-verified Windows bundle after confirmation. Close the game and launcher first. External installers may replace the runner’s proxy and are outside ModVI rollback. Verify latest files to identify an existing matching version. A file match cannot prove in-game loading.
+- **Add mod** accepts GitHub repositories, tag pages, public GitHub release ZIP URLs, local archives and directories. Modmee Universal packages open guided setup automatically. Extract the Universal ZIP separately and retain it for Undo. Confirm the editor opens in game.
 
 ## Runner migration and Keystone
 
 The original VODKA layout is the baseline. Experimental detection accepts vodka-continued.exe and larp-launcher.exe. A renamed or shared vodka.exe is labeled VODKA. Only use these options with runners that support the same native mods folder. No automatic build, graphics or performance verification is performed.
 
-Choose the destination in Settings using the same library. In Library open **Copy from another runner**, select the source folder and copy one saved package at a time. The destination starts disabled. Review compatibility and enable explicitly. The original remains in place.
+Choose the destination in Settings using the same library. In Profiles open **Copy from another runner**, select the source folder and copy one saved package at a time. The destination starts disabled. Review compatibility and enable explicitly. The original remains in place.
 
-Settings can inspect game-folder mods/*/mod.json files or run [Keystone](https://github.com/dazacode/keystone) doctor after confirmation with its own configuration. These tools do not enable Keystone loading in a native launch. Use your existing launcher as usual.
+Frameworks can inspect game-folder mods/*/mod.json files or run [Keystone](https://github.com/dazacode/keystone) doctor after confirmation with its own configuration. These tools do not enable Keystone loading in a native launch. Use your existing launcher as usual.
 
 ## Verification
 

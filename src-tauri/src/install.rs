@@ -248,6 +248,39 @@ fn open_db(library: &Path) -> Result<Connection> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS installs(id INTEGER PRIMARY KEY, runner TEXT, receipt TEXT, complete INTEGER DEFAULT 0);CREATE TABLE IF NOT EXISTS preserved(install_id INTEGER PRIMARY KEY,paths TEXT NOT NULL);").map_err(err)?;
     Ok(db)
 }
+fn guided_kind(files: &Payload) -> Option<&'static str> {
+    let contains = |wanted: &str| {
+        files.iter().any(|(f, _)| {
+            let p = f.to_lowercase();
+            p == wanted || p.ends_with(&format!("/{wanted}"))
+        })
+    };
+    if contains("install modmee.exe") && contains("payload/editor/plugins/modmee.asi") {
+        return Some("modmee");
+    }
+    if contains("install-vise.cmd") && contains("vise_core.dll") {
+        return Some("vise");
+    }
+    None
+}
+#[test]
+fn guided_detection() {
+    assert_eq!(
+        guided_kind(&vec![
+            ("Install Modmee.exe".into(), vec![]),
+            ("payload/editor/plugins/modmee.asi".into(), vec![])
+        ]),
+        Some("modmee")
+    );
+    assert_eq!(
+        guided_kind(&vec![
+            ("bin/Install-VISE.cmd".into(), vec![]),
+            ("bin/vise_core.dll".into(), vec![])
+        ]),
+        Some("vise")
+    );
+    assert_eq!(guided_kind(&vec![("test.dll".into(), vec![])]), None);
+}
 pub fn prepare(
     state: &Pending,
     runner: PathBuf,
@@ -255,6 +288,9 @@ pub fn prepare(
     source: String,
     files: Payload,
 ) -> Result<Preview> {
+    if let Some(kind) = guided_kind(&files) {
+        return Err(format!("guided:{kind}"));
+    }
     let data = layout(files)?;
     let runner = runner.canonicalize().map_err(err)?;
     let library = library.canonicalize().map_err(err)?;
