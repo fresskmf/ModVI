@@ -4,7 +4,7 @@ import {FolderOpen,Package,ChevronDown} from "lucide-react";
 
 type Row={path:string;disk:string|null;kind:string};
 type Group={id:string;name:string;source:string;folder:string;files:Row[]};
-type Props={runner:string;library:string;query:string;revision:number;entries:{path:string;kind:string;owner?:string|null}[];reveal:(path:string)=>ReactNode};
+type Props={runner:string;library:string;query:string;revision:number;entries:{path:string;kind:string;owner?:string|null;framework?:boolean;verified?:boolean|null}[];reveal:(path:string)=>ReactNode};
 const key=(s:string)=>s.replace(/\\/g,"/").toLowerCase();
 export default function LogicalInventory({runner,library,query,revision,entries,reveal}:Props){
  const [mods,set]=useState<Group[]>([]),[problem,warn]=useState("");
@@ -14,8 +14,17 @@ export default function LogicalInventory({runner,library,query,revision,entries,
  return()=>{active=false}},[runner,library,revision]);
  const observed=new Map(entries.map(e=>[key(e.path),e.path]));
  const tracked=new Set(mods.flatMap(m=>m.files.flatMap(f=>f.disk?[key(f.disk)]:[])));
- const extras=entries.filter(e=>!tracked.has(key(e.path))).map(e=>({path:e.path,disk:e.path,kind:e.kind}));
+ const extras=entries.filter(e=>e.verified==null&&!tracked.has(key(e.path))).map(e=>({path:e.path,disk:e.path,kind:e.kind}));
  const groups=[...mods].sort((a,b)=>a.name.localeCompare(b.name));
+ const protectedGroups=new Map<string,Group>();
+ for(const e of entries){
+   if(e.verified==null||!e.owner)continue;
+   const id=(e.framework?"framework:":"publisher:")+e.owner;
+   const group=protectedGroups.get(id)??{id,name:e.owner,source:"",folder:"",files:[] as Row[]};
+   group.files.push({disk:e.path,path:e.path,kind:e.verified?(e.framework?"Framework · Verified":"Publisher · Verified"):"Review changes"});
+   protectedGroups.set(id,group);
+ }
+ groups.push(...protectedGroups.values());
  if(extras.length)groups.push({name:"Other files on disk",id:"external",source:"Outside the current deployment",folder:"",files:extras});
  async function open(id:string){
  try{await invoke("manage",{runner,library,action:"openArchive",id,arg:null})}catch(e){warn(String(e))}

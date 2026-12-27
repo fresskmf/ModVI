@@ -4,7 +4,7 @@ import {invoke} from "@tauri-apps/api/core";
 import {Puzzle,ChevronRight,ChevronDown,RefreshCw,Download,GitCompare,FolderOpen} from "lucide-react";
 
 type Status={installed:string;verified:boolean;fingerprint:string;missing:string[];total:number;dependents:string[];vice:boolean;off:boolean};
-export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{updates?:boolean;refreshId?:number;runner:string;compact?:boolean;manage?:()=>void}){
+export default function Frameworks({runner,compact,manage,updates,refreshInventory,refreshId=0}:{refreshInventory?:()=>Promise<void>;updates?:boolean;refreshId?:number;runner:string;compact?:boolean;manage?:()=>void}){
  const [status,set]=useState<Status>(),[working,busy]=useState(false),[report,show]=useState(""),[error,fail]=useState("");
  const [expanded,expand]=useState(false);
  const [latest,version]=useState(""),[available,offer]=useState(false);
@@ -40,6 +40,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
  busy(true);if(kind!=="scan"){fail("");show("")}
  try{
  if(kind==="scan"){await scan();fail("");retry(n=>n+1)}
+ else if(kind==="uninstall"){show(await invoke<string>("uninstall_vise",{runner}));await scan()}
  else if(kind==="copies"){show(await invoke<string>("review_vise_copies",{runner}))}
  else{
  const result=kind==="install"?await invoke<string>("install_vise",{runner}):await invoke<string>("dependency",{runner,kind:"vise",compare:kind==="verify"});
@@ -50,7 +51,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
  }catch(e){
    if(kind==="install"){show(String(e));await scan().catch(reason=>fail(String(reason)))}
    else fail(String(e))
- }finally{busy(false)}
+ }finally{busy(false);if(["install","uninstall","scan"].includes(kind))await refreshInventory?.()}
  }
  const installed=status&&!status.missing.length;
  const label=!status?"Checking…":status.off?"Disabled proxy":installed?(verifiedVersion?"Verified "+verifiedVersion:"Core files present · version unknown"):status.missing.length===status.total?"Not detected":"Review files";
@@ -76,7 +77,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
   {status?.off&&<p className="warn">Review the disabled proxy in your launcher before installing.</p>}
   <div className="frameworkFacts">
    <div><small>Included compatibility</small><strong>ViceHook &amp; ScriptHook VI</strong></div>
-   <div><small>Detected ASI plugins</small><strong>{!status?"Unknown":status.dependents.join(", ")||"None detected"}</strong></div>
+   <div><small>Other ASI plugins</small><strong>{!status?"Unknown":status.dependents.join(", ")||"None detected"}</strong></div>
    <button aria-expanded={expanded} onClick={()=>expand(!expanded)}>
     <span><small>Core files</small><strong>{status?(status.total-status.missing.length)+" of "+status.total+" detected":"Check installation"}</strong></span><ChevronDown/>
    </button>
@@ -92,6 +93,10 @@ export default function Frameworks({runner,compact,manage,updates,refreshId=0}:{
    <button disabled={working} onClick={()=>action("copies")}>Review duplicate installers</button>
    <button disabled={working} onClick={()=>action("scan")}><RefreshCw/>Recheck</button>
   </div>
+  {refreshInventory&&installed&&<div className="frameworkInfo">
+    <small>Clean start keeps VISE. Removing it separately can stop dependent mods from loading. Back up the runner first.</small>
+    <button disabled={working||!status?.verified||status.off} onClick={()=>action("uninstall")}>Review VISE removal…</button>
+  </div>}
   {feedback}
  </aside>
 }

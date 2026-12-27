@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.18 — Framework ownership and cleanup
+
+- Identify VISE components in Inventory using the install manifest and hashes. Review changed files and jump to Frameworks.
+- Keep frameworks and verified publisher installations separate from untracked files. Block conflicting managed removals.
+- Review VISE removal separately using the verified publisher bundle. Back up the runner and close the game and launcher first.
+
 ## 0.9.17 — Signed Windows updates
 
 - Install this version manually once to trust the ModVI updater key.

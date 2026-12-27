@@ -2,7 +2,7 @@
 
 Windows desktop preview for native VODKA mods. Scan installed files and add new native packages after reviewing every destination.
 
-## Windows preview · 0.9.17
+## Windows preview · 0.9.18
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -26,6 +26,12 @@ Opening the managed library checks GitHub metadata for unpinned GitHub mods. Suc
 Queue a ZIP, download for review, inspect the staged files and approve installation separately. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
 
 VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The detected ASI list is a hint. Check each plugin’s requirements.
+
+## File ownership and cleanup
+
+Inventory checks VISE manifest paths and hashes and previously verified publisher payloads. Changed files keep their association with a warning. Clean start removes managed mods only. If an installation record overlaps a managed removal, resolve the conflict first. Unknown files stay in place.
+
+To remove VISE separately, close the game and launcher, back up the runner, then open Frameworks and choose Review VISE removal. This requires verified core files and the matching current publisher bundle. Review possible dependencies before confirming the official uninstaller. This action is outside ModVI undo.
 
 ## Dependencies and VISE
 

@@ -10,7 +10,7 @@ import ExternalSetups from "./ExternalSetups";
 import {checkRelease,labelFor,type Release} from "./releaseChecks";
 type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={original:boolean;interrupted:{id:string;source:string;lines:string[];token:string}[];activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
-type Props={revision:number;page:string;runner:string;library:string;entries:{path:string}[];refresh:()=>Promise<void>};
+type Props={revision:number;page:string;runner:string;library:string;entries:{path:string;owner?:string|null;framework?:boolean;verified?:boolean|null}[];refresh:()=>Promise<void>};
 export default function Packages({revision,page,runner,library,entries,refresh}:Props){
  const [model,setModel]=useState<Model>({original:false,interrupted:[],activity:[],profile:"",profiles:{},mods:{},issues:{},undo:false});
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[name,setName]=useState("");
@@ -122,15 +122,16 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  return()=>{active=false};
  },[model,refreshId]);
  const owned=new Set(mods.flatMap(([,m])=>Object.keys(m.files).flatMap(f=>[f,f+".disabled"])));
- const external=entries.map(e=>e.path.split("\\").join("/")).filter(f=>!f.toLowerCase().endsWith(".disabled")&&!f.includes("/.disabled/")&&!owned.has(f.startsWith("plugins/")?":"+f:f.slice(5)));
- const warning=external.length?"Unmanaged files may remain active: "+external.join(", "):"";
+ const protectedFiles=entries.filter(e=>e.verified!=null);
+ const external=entries.filter(e=>!e.owner).map(e=>e.path.split("\\").join("/")).filter(f=>!f.toLowerCase().endsWith(".disabled")&&!f.includes("/.disabled/")&&!owned.has(f.startsWith("plugins/")?":"+f:f.slice(5)));
+ const warning=(protectedFiles.length?"Frameworks and publisher installations remain in place. ":"")+(external.length?"Unmanaged files may remain active: "+external.join(", "):"");
  const visible=mods.filter(([id,m])=>{
  const release=checks[id],origin=m.official?.source||m.source;
  if(changes)return !!model.issues[id];
  if(updates)return !!m.next||(!m.pin&&origin.startsWith("https://github.com/")&&(!release||typeof release==="string"||["newer","review"].includes(release.relation)));
  return [m.name,m.source].join(" ").toLowerCase().includes(filter.toLowerCase())&&(group==="All"||(group==="Favorites"&&stars.includes(runner+"|"+id))||(group==="My Forks"&&!!(m.fork||m.official))||(group==="Disabled"&&m.disabled));
  }).sort(([,x],[,y])=>x.name.localeCompare(y.name));
- const local=entries.map(e=>e.path.replace(/\\/g,"/")).filter(f=>f.startsWith("mods/")).map(f=>f.slice(5)).filter(f=>!owned.has(f));
+ const local=entries.filter(e=>!e.owner).map(e=>e.path.replace(/\\/g,"/")).filter(f=>f.startsWith("mods/")).map(f=>f.slice(5)).filter(f=>!owned.has(f));
  async function run(action="list",id="",arg:unknown=null,question=""){
  if(question&&!await invoke<boolean>("approve",{question:question+"\nClose the runner and game before continuing."}))return false;
  setBusy(true);setError("");
@@ -279,8 +280,9 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  </article>})}</div>}
  {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending managed mod releases for these channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
  {changes&&<>
- <aside className="workCard"><div className="cardTop"><span className="workIcon"><HardDrive/></span><div><h2>Clean start</h2><p>Review removal of all managed mods and settings. Inspect possible leftovers in Inventory. Untracked files may belong to other tools.</p></div><button disabled={!mods.length} onClick={()=>reviewReset("")}>Review removal</button></div>
- {external.length>0&&<details><summary>{external.length} untracked files to review</summary>{external.map(f=><div key={f}><code>{f}</code></div>)}</details>}</aside>
+ <aside className="workCard"><div className="cardTop"><span className="workIcon"><HardDrive/></span><div><h2>Clean start</h2><p>Remove managed mods and their settings. Frameworks, publisher installations and unknown files stay in place.</p></div><button disabled={!mods.length} onClick={()=>reviewReset("")}>Review removal</button></div>
+ {protectedFiles.some(e=>e.verified===false)&&<p className="warn">Some protected files differ from their installation records. Check Inventory before proceeding.</p>}
+ {external.length>0&&<details><summary>{external.length} untracked files · excluded from removal</summary>{external.map(f=><div key={f}><code>{f}</code></div>)}</details>}</aside>
   {local.length>0&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><PackageCheck/></span><div><h2>Untracked files</h2><p>{local.length} files found in the mods folder.</p></div><button aria-expanded={tracking} onClick={()=>track(!tracking)}>{tracking?"Close":"Track existing files"}<ChevronDown/></button></div>{tracking&&<>
  <p>Only select files owned by this package. Tracking allows ModVI to remove these files.</p>
  <input placeholder="Package name" value={name} onChange={e=>setName(e.target.value)}/>

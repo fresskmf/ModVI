@@ -14,6 +14,30 @@ struct Record {
     checked: String,
 }
 
+pub(crate) fn tracked(db: &Connection, root: &Path) -> Result<Vec<(String, String, String)>> {
+    let mut files = vec![];
+    if db.table_exists(None, "assisted").map_err(err)? {
+        let mut stmt = db
+            .prepare("SELECT record FROM assisted WHERE runner=?1 ORDER BY id DESC")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map(
+                [root.canonicalize().map_err(err)?.to_string_lossy()],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(err)?;
+        for row in rows {
+            let rec: Record = serde_json::from_str(&row.map_err(err)?).map_err(err)?;
+            if matches!(rec.status.as_str(), "Files verified" | "Review changes") {
+                for (key, hash) in rec.expected {
+                    files.push((key, rec.source.clone(), hash));
+                }
+            }
+        }
+    }
+    Ok(files)
+}
+
 fn connect(library: &Path) -> Result<Connection> {
     let db = open_db(library)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS assisted(id INTEGER PRIMARY KEY,runner TEXT NOT NULL,record TEXT NOT NULL);").map_err(err)?;
@@ -285,6 +309,9 @@ mod tests {
         let check = |action| records(l.path(), r.path(), action, id);
         let first = check("verify")?;
         assert_eq!(first[0]["status"], "Awaiting verification");
+        let db = connect(l.path())?;
+        let claims = || crate::ownership::load(r.path(), &db);
+        assert!(claims()?.is_empty());
         let backup = l
             .path()
             .join(first[0]["archive"].as_str().unwrap())
@@ -292,9 +319,12 @@ mod tests {
         assert_eq!(fs::read(backup).unwrap(), b"old");
         fs::write(r.path().join("plugins/demo.asi"), [1]).unwrap();
         assert_eq!(check("verify")?[0]["status"], "Files verified");
+        assert_eq!(claims()?["plugins/demo.asi"].name, "Demo");
         fs::write(r.path().join("plugins/demo.asi"), [2]).unwrap();
         assert_eq!(check("verify")?[0]["status"], "Review changes");
+        assert!(claims()?.contains_key("plugins/demo.asi"));
         assert_eq!(check("forget")?, json!([]));
+        assert!(claims()?.is_empty());
         assert_eq!(fs::read(r.path().join("plugins/demo.asi")).unwrap(), [2]);
         Ok(())
     }

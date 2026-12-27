@@ -11,16 +11,14 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Boxes, FileSearch, Stethoscope, Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
 import "./App.css";
 
-type Entry = {owner?:string|null;path:string;kind:string;size:number;name?:string;version?:string;art?:string};
+type Entry = {framework?:boolean;verified?:boolean|null;owner?:string|null;path:string;kind:string;size:number;name?:string;version?:string;art?:string};
 const samples:Entry[]=[
  {path:"plugins/example.asi",kind:"VISE plugin",name:"Example plugin",version:"1.0.0",art:"pink",size:0},
  {path:"mods/phonemod-v7.dll + casino.dll",kind:"Native mod",name:"VC Network",version:"1.4.1",art:"ocean",size:0},
  {path:"VISE",kind:"Framework",name:"VISE",version:"0.9.10",art:"violet",size:0}
 ];
 function owner(e:Entry){
- if(e.owner)return e.owner;
- const path=e.path.replace(/\\/g,"/").toLowerCase().replace("plugins/.disabled/","plugins/").replace(/\.disabled$/,"");
- if(/^plugins\/vise-(luau|menu|mnk|textures|vfs|console)\.asi$/.test(path))return "VISE · detected";
+ if(e.owner)return e.owner+(e.verified===false?" · Review changes":"");
  return "Untracked"
 }
 const label=(e:Entry)=>e.name??e.path.split(/[\\/]/).pop()!;
@@ -93,7 +91,9 @@ export default function App(){
    {full&&<button onClick={()=>setFull(false)}><ArrowLeft/> Back to {page.toLowerCase()}</button>}
    <Art item={item}/><div className="line"><h2>{label(item)}</h2><button aria-label="Favorite" aria-pressed={marked(item)} onClick={()=>star(item)}><Star fill={marked(item)?"currentColor":"none"}/></button></div>
    <p>{item.kind}</p>
-   {!demo&&<div className="ownerCard"><small>{item.owner?"Managed by":"File association"}</small><strong>{owner(item)}</strong></div>}
+   {!demo&&<div className="ownerCard"><small>{item.framework?"Managed by":item.verified!=null?"Publisher setup":item.owner?"Managed by":"File association"}</small><strong>{owner(item)}</strong>
+   {item.verified!=null&&<p>{item.verified?"Verified against installation record":"File differs from installation record or cannot be read"}</p>}
+   {item.framework&&<button onClick={()=>navigate("Frameworks")}>View Frameworks</button>}</div>}
    <dl><dt>Runner</dt><dd>{runnerLabel}</dd><dt>{demo?"Version":"Size"}</dt><dd>{item.version??bytes(item.size)}</dd><dt>Source</dt><dd>{demo?"Sample data":"Local scan"}</dd></dl>
    <h4>Location</h4><code>{item.path}</code>{!demo&&reveal(item,true)}
    {full?<><h4>Verification</h4><p>{demo?"This example is independent of your installed files.":"File detected. Activation, package version and in-game loading have not been verified."}</p>{runner&&<code>{runner}</code>}</>:<button className="wide" onClick={()=>setFull(true)}>Full details <ArrowUpRight/></button>}
@@ -110,7 +110,7 @@ export default function App(){
    {error&&<p role="alert">{error}</p>}
    {page==="Updates"&&appUpdates.panel} {page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>
-   {runner?<Frameworks runner={runner}/>:<aside className="frameworkCard"><div className="frameworkHead">
+   {runner?<Frameworks runner={runner} refreshInventory={refresh}/>:<aside className="frameworkCard"><div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>
     <button onClick={()=>navigate("Settings")}>Choose runner</button>
    </div></aside>}

@@ -231,6 +231,13 @@ fn deploy(
     lib: &Library,
 ) -> Result<()> {
     check_owners(&lib.mods)?;
+    let claims = crate::ownership::load(root, db)?;
+    crate::ownership::protect(
+        &claims,
+        old.keys()
+            .chain(new.keys())
+            .filter(|k| old.get(*k) != new.get(*k)),
+    )?;
     let mut changes = vec![];
     for f in old
         .keys()
@@ -491,6 +498,7 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
                 .filter(|(k, _)| !after.contains_key(*k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
+            crate::ownership::protect(&crate::ownership::load(root, &db)?, removed.keys())?;
             let token =
                 digest(&serde_json::to_vec(&(&names, &removed, &after, &raw)).map_err(err)?);
             if action == "reviewReset" {
@@ -899,7 +907,9 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             if manifest.analysis.external_only
                 || manifest.analysis.plugin != m.manifest.analysis.plugin
             {
-                return Err("Choose a managed build with the same installation destination.".into());
+                return Err(
+                    "Choose a managed build with the same installation destination.".into(),
+                );
             }
             for (f, b) in data {
                 if f.split('/').any(|x| x.starts_with('.')) {
@@ -1565,6 +1575,33 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), [2]);
     }
     #[test]
+    fn framework_guard_during_reset() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let manifest = r.path().join(".vise-install-manifest.json");
+        let claim = |file: &str| {
+            fs::write(
+                &manifest,
+                json!({"installed_files":[file],"file_hashes":{(file):digest(b"framework")}})
+                    .to_string(),
+            )
+            .unwrap()
+        };
+        fs::create_dir_all(r.path().join("plugins")).unwrap();
+        let plugin = r.path().join("plugins/helper.asi");
+        fs::write(&plugin, b"framework").unwrap();
+        claim("plugins/helper.asi");
+        let plan = op("reviewReset", "", Value::Null).unwrap();
+        claim("mods/a.dll");
+        assert!(op("resetManaged", "", plan["token"].clone()).is_err());
+        assert!(r.path().join("mods/a.dll").exists());
+        claim("plugins/helper.asi");
+        op("resetManaged", "", plan["token"].clone()).unwrap();
+        assert_eq!(fs::read(plugin).unwrap(), b"framework");
+        assert!(!r.path().join("mods/a.dll").exists());
+    }
+    #[test]
     fn reviewed_reset() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -1661,6 +1698,7 @@ pub fn inventory_owners(db: &Connection, root: &Path) -> Result<BTreeMap<String,
     Ok(owners)
 }
 pub fn reserve_check(db: &Connection, root: &Path, files: &[String]) -> Result<()> {
+    crate::ownership::protect(&crate::ownership::frameworks(root), files.iter())?;
     if db.table_exists(None, "recovery").map_err(err)?
         && db
             .query_row(

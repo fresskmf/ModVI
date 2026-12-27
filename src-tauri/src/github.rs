@@ -560,6 +560,7 @@ pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
         String::new()
     };
     let plugins = runner.join("plugins");
+    let claims = crate::ownership::frameworks(&runner);
     let dependents: Vec<String> = std::fs::read_dir(plugins)
         .into_iter()
         .flatten()
@@ -570,6 +571,7 @@ pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
                 .is_some_and(|s| s.eq_ignore_ascii_case("asi"))
         })
         .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|name| !claims.contains_key(&format!("plugins/{name}").to_lowercase()))
         .collect();
     Ok(
         serde_json::json!({"installed":installed,"verified":verified,"fingerprint":fingerprint,"missing":missing,"total":crate::install::extras::required().len(),"dependents":dependents,"vice":runner.join("ViceHook.dll").is_file(),"off":runner.join("xinput1_4.dll.off").exists()||runner.join("xinput1_4.dll.disabled").exists()}),
@@ -618,10 +620,10 @@ fn stage_vise(base: &std::path::Path, files: Payload) -> Result<PathBuf> {
     }
     Ok(base.to_owned())
 }
-#[path = "vise.rs"]
-pub mod vise;
 #[path = "dependencies.rs"]
 pub mod dependencies;
+#[path = "vise.rs"]
+pub mod vise;
 #[test]
 fn isolated_vise_staging() {
     let folder = tempfile::tempdir().unwrap();

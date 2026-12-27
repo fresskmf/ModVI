@@ -1,5 +1,6 @@
 mod app_update;
 mod github;
+mod ownership;
 fn runner_name(path: &Path) -> Option<&'static str> {
     [
         ("vodka-continued.exe", "VODKA Continued"),
@@ -107,6 +108,8 @@ use walkdir::WalkDir;
 
 #[derive(Debug, Serialize)]
 struct Entry {
+    framework: bool,
+    verified: Option<bool>,
     owner: Option<String>,
     path: String,
     size: u64,
@@ -119,6 +122,13 @@ fn scan(root: &Path) -> Result<Vec<Entry>, String> {
 fn scan_owned(
     root: &Path,
     owners: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<Entry>, String> {
+    scan_claims(root, owners, &ownership::frameworks(root))
+}
+fn scan_claims(
+    root: &Path,
+    owners: &std::collections::BTreeMap<String, String>,
+    claims: &ownership::Claims,
 ) -> Result<Vec<Entry>, String> {
     if runner_name(root).is_none() {
         return Err("Select a supported runner folder.".into());
@@ -146,7 +156,10 @@ fn scan_owned(
                 .to_string_lossy()
                 .replace('\\', "/")
                 .to_lowercase();
-            let owner = owners.get(&relative).cloned();
+            let claim = claims.get(&relative);
+            let owner = claim
+                .map(|c| c.name.clone())
+                .or_else(|| owners.get(&relative).cloned());
             let kind = match ext.as_str() {
                 "asi" | "dll" | "luau" | "lua" => ext.to_uppercase(),
                 "disabled" => "Disabled file".to_owned(),
@@ -160,6 +173,8 @@ fn scan_owned(
                 _ => continue,
             };
             items.push(Entry {
+                framework: claim.is_some_and(|c| c.framework),
+                verified: claim.map(|c| ownership::matches(path, c)),
                 owner,
                 path: path
                     .strip_prefix(root)
@@ -269,7 +284,7 @@ async fn inventory(runner: PathBuf, library: Option<PathBuf>) -> Result<Vec<Entr
         }
         let db = database(&dir)?;
         let owners = install::manage::inventory_owners(&db, &runner)?;
-        let items = scan_owned(&runner, &owners)?;
+        let items = scan_claims(&runner, &owners, &ownership::load(&runner, &db)?)?;
         db.execute(
             "INSERT OR REPLACE INTO inventory VALUES (?1,?2,unixepoch())",
             (
@@ -391,6 +406,7 @@ pub fn run() {
             github::framework_status,
             github::dependencies::dependency_docs,
             github::vise::install_vise,
+            github::vise::uninstall_vise,
             github::vise::review_vise_copies,
             github::zip_link,
             install::snapshot::library_snapshot,

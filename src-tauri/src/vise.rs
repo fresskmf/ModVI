@@ -195,6 +195,69 @@ pub async fn install_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
  }).await.map_err(err)?
 }
 
+fn removal_target(runner: &Path, tag: &str) -> Result<String> {
+    let dest = runner.to_str().ok_or("Unsupported runner path")?;
+    if !runner.is_absolute()
+        || dest.starts_with("\\\\")
+        || dest.contains(['"', '%', '!', '&', '|', '^', '<', '>', '\r', '\n'])
+        || crate::runner_name(runner).is_none()
+    {
+        return Err("Select a local runner without shell punctuation.".into());
+    }
+    if !current(runner, tag)? {
+        return Err(
+            "Removal needs a verified matching VISE release. Review the original publisher setup."
+                .into(),
+        );
+    }
+    Ok(dest.to_string())
+}
+
+#[tauri::command]
+pub async fn uninstall_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
+    let parent = app
+        .path()
+        .app_local_data_dir()
+        .map_err(err)?
+        .join("installers");
+    tauri::async_runtime::spawn_blocking(move||{
+        let _guard=lock(&parent)?;
+        let (source,asset)=dependency_zip("vise")?;
+        let tag=source.split(" · ").nth(1).ok_or("Missing VISE version")?;
+        let dest=removal_target(&runner,tag)?;
+        let status=framework_status(runner.clone())?;
+        let others=status["dependents"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
+        let digest=asset.digest.as_deref().and_then(|d|d.strip_prefix("sha256:")).ok_or("No published digest")?;
+        if !parent.join("cache").join(format!("{digest}.zip")).is_file()&&!app.dialog().message("Download the official VISE ZIP for verification? Removal requires separate approval.").buttons(MessageDialogButtons::OkCancel).blocking_show(){return Ok("Canceled.".into())}
+        let (_,files)=package(&parent,&asset)?;
+        let folder=reusable(&parent,digest,files.clone())?;
+        let message=format!("Remove {source} from {dest}?\n\nRun the verified publisher uninstaller. It can remove framework files and restore previous proxy DLLs. Dependent mods may stop loading.\nOther ASI plugins: {}\n\nClose the game and launcher and back up the runner first. This is outside ModVI undo.",if others.is_empty(){"none detected"}else{&others});
+        if !app.dialog().message(message).buttons(MessageDialogButtons::OkCancel).blocking_show(){return Ok("Canceled. VISE was kept.".into())}
+        let _manage=crate::install::manage::LOCK.try_lock().map_err(|_|"Another mod operation is running.")?;
+        removal_target(&runner,tag)?;
+        if !exact(&folder,&files){return Err("Installer changed. Review again.".into())}
+        let normalized=runner.canonicalize().map_err(err)?.to_string_lossy().to_lowercase();
+        let receipt=parent.join(format!("installed-{:x}.json",Sha256::digest(format!("{normalized}|{tag}").as_bytes())));
+        let shell=PathBuf::from(std::env::var_os("WINDIR").ok_or("No Windows directory")?).join("System32/cmd.exe");
+        let output=std::process::Command::new(shell).current_dir(&folder)
+          .args(["/d","/v:off","/c","Install-VISE.cmd","/uninstall",&dest]).output().map_err(err)?;
+        if !output.status.success()||runner.join("vise_core.dll").try_exists().map_err(err)?||runner.join(".vise-install-manifest.json").try_exists().map_err(err)?{
+            return Err(format!("VISE removal unconfirmed (exit {:?}). Close VODKA and review remaining files in Inventory.",output.status.code()))
+        }
+        if read_json(&receipt)["digest"]==digest {fs::remove_file(receipt).map_err(err)?;}
+        Ok("VISE removed by the publisher. Review any remaining files in Inventory.".into())
+    }).await.map_err(err)?
+}
+#[test]
+fn refuse_unverified_removal() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("vodka.exe"), []).unwrap();
+    assert!(removal_target(root.path(), "v1.1.0").is_err());
+    fs::write(root.path().join("vise_core.dll"), b"changed").unwrap();
+    assert!(removal_target(root.path(), "v1.1.0").is_err());
+    assert!(root.path().join("vise_core.dll").exists());
+}
+
 #[tauri::command]
 pub async fn review_vise_copies(app: AppHandle, runner: PathBuf) -> Result<String> {
     let parent = app
