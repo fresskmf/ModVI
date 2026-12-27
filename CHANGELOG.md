@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.14 — Library recovery and clean start
+
+- Create and verify snapshots in Settings, restore to a new library and explicitly switch to the restored copy.
+- Review permanent removal of managed files and settings per mod or across a runner. Saved profiles and archived originals remain.
+
 ## 0.9.13 — Mod and framework updates
 
 - Compare release versions numerically, handle prereleases, flag unfamiliar tags and reject downgrades in the update flow.

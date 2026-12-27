@@ -191,6 +191,9 @@ fn library_file(folder: &Path) -> PathBuf {
 
 fn database(folder: &Path) -> Result<Connection, String> {
     let resolved = folder.canonicalize().map_err(err)?;
+    if resolved.join("snapshot.json").exists() {
+        return Err("Restore the backup to a new folder in Settings first.".into());
+    }
     for ancestor in resolved.ancestors() {
         if runner_name(ancestor).is_some() {
             return Err("Choose a library outside the runner installation.".into());
@@ -387,6 +390,7 @@ pub fn run() {
             github::framework_status,
             github::install_vise,
             github::zip_link,
+            install::snapshot::library_snapshot,
             install::manage::approve,
             install::manage::build_folder,
             install::manage::profile_file,

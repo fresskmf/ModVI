@@ -13,6 +13,13 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const [model,setModel]=useState<Model>({original:false,interrupted:[],activity:[],profile:"",profiles:{},mods:{},issues:{},undo:false});
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[name,setName]=useState("");
  const [notice,notify]=useState("");
+ const [reset,planReset]=useState<{id:string;token:string;names:string[];files:string[]}>();
+ async function reviewReset(id:string){
+   setBusy(true);setError("");
+   try{const plan=await invoke<{token:string;names:string[];files:string[]}>("manage",{runner,library,action:"reviewReset",id,arg:null});planReset({id,...plan})}
+   catch(e){setError(String(e))}finally{setBusy(false)}
+ }
+
  const [estimate,setEstimate]=useState<{count:number;blobs:number;bytes:number;token:string}>();
  const [view,setView]=useState(localStorage.getItem("modvi.packageView")||"List");
  const [editor,edit]=useState<{id:string;path:string;hash:string;text:string}>();
@@ -20,6 +27,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  try{const doc=await invoke<{hash:string;text:string}>("manage",{runner,library,action:"readConfig",id,arg:{path}});edit({id,path,...doc})}catch(e){setError(String(e))}
  }
  const [detail,inspect]=useState("");
+ useEffect(()=>planReset(undefined),[page,detail,model]);
  const home=page==="Library",changes=page==="Changes",updates=page==="Updates",profiles=page==="Profiles";
  const [tab,setTab]=useState("Overview");
  const [group,groupBy]=useState("All");
@@ -126,7 +134,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  setBusy(true);setError("");
  try{
  const result=await invoke<Model>("manage",{runner,library,action,id,arg});
- if(action==="list")setModel(result);else {edit(undefined);setEstimate(undefined);if(action==="remove")inspect("");if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
+ if(action==="list")setModel(result);else {edit(undefined);setEstimate(undefined);if(action==="remove"||action==="resetManaged")inspect("");if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
  return true;
  }catch(e){setError(String(e));return false}finally{setBusy(false)}
  }
@@ -152,6 +160,11 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {error&&<p role="alert">{error}</p>}
  {busy&&<progress/>}
  <fieldset disabled={busy}>
+ {reset?<aside className="workCard"><h2>Review permanent removal</h2><p>{reset.names.join(", ")}</p>
+ <p>Removes these managed files, including tracked settings, and clears the last undo point. Shared files still in use, untracked files, archived originals and saved profiles stay. Create a backup in Settings first.</p>
+ <div style={{maxHeight:280,overflow:"auto"}}>{reset.files.map(f=><div key={f}><code>mods/{f}</code></div>)}</div>
+ <div className="actions"><button onClick={()=>planReset(undefined)}>Cancel</button>
+ <button onClick={()=>run("resetManaged",reset.id,reset.token,"Remove "+reset.names.length+" managed package(s) and their tracked settings? This has no one-click undo.")}>Confirm removal</button></div></aside>:<>
  {error.includes("Recover")&&<button onClick={()=>run("recover","",null,"Restore the previous files?")}>Recover</button>}
  {m?<div className="modPage">
  <button className="return" onClick={back}><ArrowLeft/> Back to {page}</button>
@@ -178,7 +191,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  <h4>Artwork</h4><Artwork mod={m} id={runner+id} editable/>
  <div className="danger">
   <div className="actions">
- <button onClick={()=>run("remove",id,null,"Remove "+m.name+"? Keep deployed configuration files and replace the previous undo point.")}>Uninstall</button></div>
+ <button onClick={()=>run("remove",id,null,"Remove "+m.name+"? Keep deployed configuration files and replace the previous undo point.")}>Uninstall · keep settings</button><button onClick={()=>reviewReset(id)}>Remove with settings…</button></div>
  </div></>}
  {tab==="Versions"&&<><h2>Version management</h2>
   <div className="actions">
@@ -262,6 +275,8 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  </article>})}</div>}
  {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending mod releases for the selected channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
  {changes&&<>
+ <aside className="workCard"><div className="cardTop"><span className="workIcon"><HardDrive/></span><div><h2>Clean start</h2><p>Review removal of all managed mods and settings. Inspect possible leftovers in Inventory. Untracked files may belong to other tools.</p></div><button disabled={!mods.length} onClick={()=>reviewReset("")}>Review removal</button></div>
+ {external.length>0&&<details><summary>{external.length} untracked files to review</summary>{external.map(f=><div key={f}><code>{f}</code></div>)}</details>}</aside>
   {local.length>0&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><PackageCheck/></span><div><h2>Untracked files</h2><p>{local.length} files found in the mods folder.</p></div><button aria-expanded={tracking} onClick={()=>track(!tracking)}>{tracking?"Close":"Track existing files"}<ChevronDown/></button></div>{tracking&&<>
  <p>Only select files owned by this package. Tracking allows ModVI to remove these files.</p>
  <input placeholder="Package name" value={name} onChange={e=>setName(e.target.value)}/>
@@ -279,7 +294,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  </>}
  </>}
   {queue.length>0&&<aside><h2>Download queue</h2>{queue.map(j=><p key={j.id}>{j.name}</p>)}<progress value={completed} max={queue.length}/><div className="actions"><button disabled={busy} onClick={processQueue}>Download for review</button><button disabled={busy} onClick={()=>setQueue([])}>Clear</button></div></aside>}
- </fieldset></section>
+ </>}</fieldset></section>
 }
 function Artwork({mod,id,editable=false}:{mod:Mod;id:string;editable?:boolean}){
  const key="modvi.art."+id;

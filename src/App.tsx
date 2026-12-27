@@ -2,6 +2,7 @@ import { useAppUpdates } from "./AppUpdates";
 import {getCurrentWebview} from "@tauri-apps/api/webview";
 import LogicalInventory from "./LogicalInventory";
 import Packages from "./Packages";
+import Backups from "./Backups";
 import Frameworks from "./Frameworks";
 import AddMod from "./AddMod";
 import metadata from "../package.json";
@@ -130,6 +131,7 @@ export default function App(){
    <code>{(isLib?library:runner)||"No folder selected"}</code>
    <div className="line"><button disabled={busy} onClick={()=>choose(isLib)}><FolderOpen/> Choose folder</button>
    {(isLib?library:runner)&&<button disabled={busy} onClick={()=>{save(isLib?"library":"runner","");if(isLib)setLibrary("");else setRunner("")}}>Disconnect</button>}</div></aside>)}
+   <Backups library={library} activate={path=>{save("library",path);setLibrary(path);navigate("Changes")}}/>
    <button onClick={()=>navigate("Library")}><ArrowLeft/> Return to library</button></section>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
    <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>

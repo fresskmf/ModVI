@@ -1,5 +1,7 @@
 #[path = "extras.rs"]
 pub mod extras;
+#[path = "snapshot.rs"]
+pub mod snapshot;
 #[path = "manage.rs"]
 pub mod manage;
 #[path = "vault.rs"]

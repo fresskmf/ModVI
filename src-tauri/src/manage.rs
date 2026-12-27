@@ -465,6 +465,42 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     let mut before = live;
     let mut desired = None;
     match action {
+        "reviewReset" | "resetManaged" => {
+            if !issues.is_empty() {
+                return Err("Resolve external changes before removing files.".into());
+            }
+            let keys: Vec<String> = if id.is_empty() {
+                lib.mods.keys().cloned().collect()
+            } else {
+                vec![id.into()]
+            };
+            if keys.is_empty() {
+                return Err("No managed mods to remove.".into());
+            }
+            let mut names = vec![];
+            for k in keys {
+                let m = lib.mods.remove(&k).ok_or("Unknown package")?;
+                names.push(m.name);
+            }
+            let after = deployed(&lib.mods);
+            let removed: Files = before
+                .iter()
+                .filter(|(k, _)| !after.contains_key(*k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            let token =
+                digest(&serde_json::to_vec(&(&names, &removed, &after, &raw)).map_err(err)?);
+            if action == "reviewReset" {
+                return Ok(
+                    json!({"token":token,"names":names,"files":removed.keys().collect::<Vec<_>>()}),
+                );
+            }
+            if arg != token {
+                return Err("The plan changed. Review removal again.".into());
+            }
+            lib.undo = None;
+            lib.profile.clear();
+        }
         "openArchive" => {
             let m = lib.mods.get(id).ok_or("Missing package")?;
             let dir = vault::folder(library, &m.manifest)?;
@@ -1483,6 +1519,19 @@ mod tests {
         assert_eq!(owners()["mods/a.dll.disabled"], "Motels");
         op("remove", id, Value::Null).unwrap();
         assert!(owners().is_empty());
+    }
+    #[test]
+    fn reviewed_reset() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Test", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let plan = op("reviewReset", id, Value::Null).unwrap();
+        assert!(op("resetManaged", id, json!("wrong")).is_err());
+        fs::write(r.path().join("mods/unowned.ini"), b"keep").unwrap();
+        op("resetManaged", id, plan["token"].clone()).unwrap();
+        assert!(!r.path().join("mods/a.ini").exists());
+        assert!(r.path().join("mods/unowned.ini").exists());
     }
     #[test]
     fn lifecycle() {
