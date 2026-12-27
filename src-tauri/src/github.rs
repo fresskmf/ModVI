@@ -11,6 +11,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "collections.rs"]
+pub mod collections;
 type Result<T> = std::result::Result<T, String>;
 const MAX: u64 = 256 * 1024 * 1024;
 
@@ -77,6 +79,7 @@ fn allowed(url: &Url) -> bool {
             Some(
                 "github.com"
                     | "api.github.com"
+                    | "raw.githubusercontent.com"
                     | "release-assets.githubusercontent.com"
                     | "objects.githubusercontent.com"
                     | "github-releases.githubusercontent.com"

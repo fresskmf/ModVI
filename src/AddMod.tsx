@@ -4,6 +4,7 @@ import { Archive, FolderOpen, History, X, ShieldAlert, CheckCircle2 } from "luci
 import "./AddMod.css";
 import {destination,Deployment,type Manifest,type Plan} from "./Manifest";
 import Dependencies from "./Dependencies";
+import Collection,{type Catalog} from "./Collection";
 import Frameworks from "./Frameworks";
 
 type Receipt = {source:string; files:string[]; bytes:number};
@@ -30,6 +31,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  const [approved,approve]=useState(false);
  const [done,setDone]=useState<Receipt>();
  const [link,setLink]=useState(repo);
+ const [catalog,setCatalog]=useState<Catalog>();
  const [release,setRelease]=useState<Release>();
  const [guided,guideFor]=useState(""),[direct,urlMode]=useState(false);
  const [github,showGithub]=useState(!!repo);
@@ -73,11 +75,15 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
     finally{setPreview(undefined);approve(false)}
    })
  }
- function back(){guideFor("");urlMode(false);if(!preview)showGithub(false);setRelease(undefined);setPreview(undefined);setRecords(undefined);approve(false);setError("");void invoke("discard")}
+ function back(){setCatalog(undefined);guideFor("");urlMode(false);if(!preview)showGithub(false);setRelease(undefined);setPreview(undefined);setRecords(undefined);approve(false);setError("");void invoke("discard")}
  function lookup(){
    void run("Looking up public releases…",async()=>{
      if(direct){setPreview(await invoke<Preview>("zip_link",{runner,library,link:link.trim()}));return}
      setRelease(undefined);
+     if(!link.includes("/releases/")){
+       const found=await invoke<Catalog|null>("collection_catalog",{link:link.trim(),runner}).catch(()=>null);
+       if(found){setCatalog(found);return}
+     }
      setRelease(await invoke<Release>("github_release",{link:link.trim()}));
    });
  }
@@ -91,7 +97,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  <button aria-label="Close" disabled={!!busy} onClick={dismiss}><X/></button></div>
  {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
  <fieldset disabled={!!busy}>
- {setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
+ {catalog?<Collection catalog={catalog} back={()=>setCatalog(undefined)}/>:setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
  <p>{done.files.some(f=>f.startsWith(":plugins/"))?"Check your plugin loader.":"Check the native mod switches in the launcher."} In-game loading is still unverified.</p>
  <button className="primary wide" onClick={dismiss}>Back to library</button></>:
  records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}
@@ -117,7 +123,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  github?<><h3>{direct?"Import from URL":"Import from GitHub"}</h3>
  <p>{direct?"Paste a public GitHub release asset URL ending in .zip.":"Paste a public repository URL or a release tag page."}</p>
  <input type="url" aria-label="GitHub repository or release URL" placeholder="https://github.com/owner/repository" value={link} onChange={e=>{setLink(e.target.value);setRelease(undefined);setError("")}} onKeyDown={e=>{if(e.key==="Enter"&&link.trim())lookup()}}/>
- <button className="primary" disabled={!link.trim()} onClick={lookup}>{direct?"Inspect ZIP":"Find release"}</button>
+ <button className="primary" disabled={!link.trim()} onClick={lookup}>{direct?"Inspect ZIP":"Find collection or release"}</button>
  {release&&<><h3>{release.tag_name}{release.prerelease?" · Prerelease":""}</h3>
  <small>Choose a mod ZIP to inspect its installation method.</small>
  {release.assets.map(a=><button key={a.id} disabled={a.size>256*1024*1024} className="asset" onClick={()=>download(a)}>

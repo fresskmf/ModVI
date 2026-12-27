@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.22 — Collection discovery and selection
+
+- Detect public GitHub repositories with a gta6-mod-pack.v1 manifest and pin the catalog to a commit.
+- Browse individual components, requirements, optional companions and files. Begin with an empty selection.
+
 ## 0.9.21 — Desktop interface refinements
 
 - Improve compact navigation, keyboard focus and small-window layouts. Search with Ctrl+F and use Escape to return from mod details.

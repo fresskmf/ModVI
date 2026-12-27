@@ -425,6 +425,7 @@ pub fn run() {
             github::check_release,
             app_update::app_update_status,
             app_update::download_app_update,
+            github::collections::collection_catalog,
             github::github_release
         ])
         .run(tauri::generate_context!())
