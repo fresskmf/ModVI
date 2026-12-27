@@ -112,3 +112,46 @@ nav{overflow-y:auto}
  .modTabs button{padding:9px 6px}
  .segment button{padding:6px 7px}
 }
+
+.workCard .cardTop,.cardTitle,.savedSetup,.eventLine,.route,.cleanState,.inventoryRow{display:flex;align-items:center;gap:14px}
+.workCard .cardTop>div,.savedSetup>div,.eventLine>div,.route>div{flex:1;min-width:0}
+.workCard .cardTop{flex-wrap:wrap}
+.workCard .cardTop>div{min-width:min(240px,100%)}
+.workCard .cardTop p,.workCard>p{color:var(--muted);margin:4px 0 0}
+.workCard .cardTop>div>small,.route small,.ownerCard small{letter-spacing:1.35px;font-size:11px;color:var(--a);font-weight:600}
+.cardTitle{gap:10px;flex-wrap:wrap}
+.cardTitle .pill{color:#c8b6ff;background:#322944}
+.workIcon,.eventLine>span{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;color:var(--a);background:color-mix(in srgb,var(--a) 12%,transparent);flex:none}
+.workIcon svg{height:21px;width:21px}
+.packages .cleanState{display:flex;align-items:center;gap:10px;padding:14px 20px;background:#152626;border-color:#244040}
+.cleanState svg{color:var(--a)}
+.eventLine,.savedSetup{padding:14px 0;border-top:1px solid var(--line)}
+.workCard .cardTop+.eventLine,.workCard .actions+.savedSetup{margin-top:18px}
+.eventLine:last-child,.savedSetup:last-child{padding-bottom:0}
+.eventLine>span{width:32px;height:32px;background:#242e40;color:#a6bbdc;border-radius:50%;margin:0 5px}
+.eventLine svg{width:16px;height:16px}
+.eventLine time{text-align:right;color:#b8c3d5;font-size:13px}
+.eventLine strong,.savedSetup b{font-weight:600;font-size:15px}
+.eventLine small,.savedSetup small{margin-top:3px}
+.savedSetup{flex-wrap:wrap;gap:8px}
+.savedSetup>div{min-width:145px}
+.moreEvents{width:100%;margin-top:4px}
+.route{padding:16px;margin:18px 0;background:#10151e;border-radius:10px}
+.route code{overflow-wrap:anywhere;white-space:normal}
+.packages .workCard .actions{margin:18px 0}
+.inventoryRow{align-items:stretch;gap:0;background:#1a1e27;border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+.inventoryRow .row{border:0;border-radius:0;flex:1;min-width:0}
+.inventoryRow .row:focus-visible,.inventoryRow .reveal:focus-visible{outline-offset:-3px}
+.inventoryRow .reveal{border-radius:0;border-left:1px solid var(--line);background:#202734;color:var(--muted)}
+.inventoryRow .reveal:hover{background:#293349;color:var(--a)}
+.Grid .inventoryRow{flex-direction:column}
+.Grid .inventoryRow .reveal{border-left:0;border-top:1px solid var(--line);padding:7px}
+.byMod{display:block;color:var(--a);font-size:13px;font-weight:600;margin-top:4px}
+.byMod.untracked{color:#a8b7d0;font-weight:400}
+.ownerCard{background:#10151e;padding:12px;border-radius:9px;overflow-wrap:anywhere}
+.ownerCard small{margin-bottom:3px;text-transform:uppercase}
+aside .reveal{margin:12px 0;width:100%}
+.tools{flex-wrap:wrap}
+.Table .inventoryRow{border-radius:6px}
+.Table .byMod{margin:0}
+.body>section{align-content:start}

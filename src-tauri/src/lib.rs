@@ -106,12 +106,19 @@ use walkdir::WalkDir;
 
 #[derive(Debug, Serialize)]
 struct Entry {
+    owner: Option<String>,
     path: String,
     size: u64,
     kind: String,
 }
 
 fn scan(root: &Path) -> Result<Vec<Entry>, String> {
+    scan_owned(root, &Default::default())
+}
+fn scan_owned(
+    root: &Path,
+    owners: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<Entry>, String> {
     if runner_name(root).is_none() {
         return Err("Select a supported runner folder.".into());
     }
@@ -132,12 +139,27 @@ fn scan(root: &Path) -> Result<Vec<Entry>, String> {
                 .and_then(|x| x.to_str())
                 .unwrap_or("")
                 .to_ascii_lowercase();
+            let relative = path
+                .strip_prefix(root)
+                .map_err(err)?
+                .to_string_lossy()
+                .replace('\\', "/")
+                .to_lowercase();
+            let owner = owners.get(&relative).cloned();
             let kind = match ext.as_str() {
                 "asi" | "dll" | "luau" | "lua" => ext.to_uppercase(),
                 "disabled" => "Disabled file".to_owned(),
+                _ if owner.is_some() => {
+                    if ext.is_empty() {
+                        "Data".into()
+                    } else {
+                        ext.to_uppercase()
+                    }
+                }
                 _ => continue,
             };
             items.push(Entry {
+                owner,
                 path: path
                     .strip_prefix(root)
                     .map_err(err)?
@@ -230,7 +252,6 @@ async fn choose_folder(app: tauri::AppHandle, library: bool) -> Result<Option<Pa
 
 #[tauri::command]
 async fn inventory(runner: PathBuf, library: Option<PathBuf>) -> Result<Vec<Entry>, String> {
-    let items = scan(&runner)?;
     if let Some(dir) = library {
         if !library_file(&dir).is_file() {
             return Err("Library unavailable. Reconnect or reselect the library.".into());
@@ -243,6 +264,8 @@ async fn inventory(runner: PathBuf, library: Option<PathBuf>) -> Result<Vec<Entr
             return Err("Choose a library outside the runner folder.".into());
         }
         let db = database(&dir)?;
+        let owners = install::manage::inventory_owners(&db, &runner)?;
+        let items = scan_owned(&runner, &owners)?;
         db.execute(
             "INSERT OR REPLACE INTO inventory VALUES (?1,?2,unixepoch())",
             (
@@ -251,10 +274,79 @@ async fn inventory(runner: PathBuf, library: Option<PathBuf>) -> Result<Vec<Entr
             ),
         )
         .map_err(err)?;
+        return Ok(items);
     }
-    Ok(items)
+    scan(&runner)
 }
 
+fn inventory_folder(root: &Path, relative: &Path) -> Result<PathBuf, String> {
+    if runner_name(root).is_none() || !root.is_absolute() {
+        return Err("Choose a runner first.".into());
+    }
+    let mut parts = relative.components();
+    let Some(std::path::Component::Normal(base)) = parts.next() else {
+        return Err("Invalid inventory path.".into());
+    };
+    if base != "mods" && base != "plugins" {
+        return Err("Not an inventory folder.".into());
+    }
+    let mut path = root.join(base);
+    let root = root.canonicalize().map_err(err)?;
+    for part in parts {
+        let std::path::Component::Normal(name) = part else {
+            return Err("Invalid file path.".into());
+        };
+        if name.to_string_lossy().contains(':') {
+            return Err("Invalid file name.".into());
+        }
+        path.push(name);
+    }
+    if !path.is_file() || !path.canonicalize().map_err(err)?.starts_with(&root) {
+        return Err("File moved or unavailable. Rescan Inventory.".into());
+    }
+    let folder = path.parent().ok_or("Missing parent folder.")?;
+    if !folder.canonicalize().map_err(err)?.starts_with(root) {
+        return Err("Folder outside runner.".into());
+    }
+    Ok(folder.to_owned())
+}
+#[tauri::command]
+fn open_inventory_folder(runner: PathBuf, path: PathBuf) -> Result<(), String> {
+    let folder = inventory_folder(&runner, &path)?;
+    let explorer = PathBuf::from(std::env::var_os("WINDIR").ok_or("Windows unavailable")?)
+        .join("explorer.exe");
+    std::process::Command::new(explorer)
+        .arg(folder)
+        .spawn()
+        .map_err(err)?;
+    Ok(())
+}
+#[test]
+fn inventory_links_are_scoped() {
+    let r = tempfile::tempdir().unwrap();
+    let root = r.path();
+    let folder = root.join("mods/sub folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(root.join("vodka.exe"), []).unwrap();
+    std::fs::write(folder.join("file.ini"), []).unwrap();
+    let items = scan_owned(
+        root,
+        &[(
+            "mods/sub folder/file.ini".to_string(),
+            "Example".to_string(),
+        )]
+        .into(),
+    )
+    .unwrap();
+    assert_eq!(items[0].owner.as_deref(), Some("Example"));
+    assert_eq!(
+        inventory_folder(root, Path::new("mods/sub folder/file.ini")).unwrap(),
+        folder
+    );
+    for f in ["mods/../vodka.exe", "vodka.exe", "mods/missing.dll"] {
+        assert!(inventory_folder(root, Path::new(f)).is_err())
+    }
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -277,6 +369,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             choose_folder,
             inventory,
+            open_inventory_folder,
             install::inspect_local,
             install::discard,
             install::install_native,

@@ -8,12 +8,19 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
 import "./App.css";
 
-type Entry = {path:string;kind:string;size:number;name?:string;version?:string;art?:string};
+type Entry = {owner?:string|null;path:string;kind:string;size:number;name?:string;version?:string;art?:string};
 const samples:Entry[]=[
  {path:"plugins/Modmee",kind:"VISE plugin",name:"Modmee Character Editor",version:"0.43.1",art:"pink",size:0},
  {path:"mods/phonemod-v7.dll + casino.dll",kind:"Native mod",name:"VC Network",version:"1.4.1",art:"ocean",size:0},
  {path:"VISE",kind:"Framework",name:"VISE",version:"0.9.10",art:"violet",size:0}
 ];
+function owner(e:Entry){
+ if(e.owner)return e.owner;
+ const path=e.path.replace(/\\/g,"/").toLowerCase().replace("plugins/.disabled/","plugins/").replace(/\.disabled$/,"");
+ if(["plugins/modmee.asi","plugins/modmee_core/modmee_core.dll"].includes(path))return "Modmee Character Editor · detected";
+ if(/^plugins\/vise-(luau|menu|mnk|textures|vfs|console)\.asi$/.test(path))return "VISE · detected";
+ return "Untracked"
+}
 const label=(e:Entry)=>e.name??e.path.split(/[\\/]/).pop()!;
 const bytes=(n:number)=>n>1048576?(n/1048576).toFixed(1)+" MB":n.toLocaleString()+" bytes";
 function Art({item}:{item:Entry}){return <div className={"art "+(item.art||"plain")}>{item.art?item.art==="pink"?"M":item.art==="ocean"?"VC":"VI":<Box/>}</div>}
@@ -45,7 +52,7 @@ export default function App(){
  const key=(e:Entry)=>JSON.stringify([runner,e.path]);
  const marked=(e:Entry)=>stars.includes(key(e));
  const all=demo?samples:entries;
- const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path].join(" ").toLowerCase().includes(query.toLowerCase()));
+ const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path,owner(e)].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
  const navigate=(p:string)=>{if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
  useEffect(()=>{
@@ -69,12 +76,16 @@ export default function App(){
  }
  function star(e:Entry){const next=marked(e)?stars.filter(s=>s!==key(e)):[...stars,key(e)];setStars(next);save("stars",JSON.stringify(next));if(page==="Favorites")setFull(false)}
  function nav(p:string,icon:React.ReactNode){return <button title={p} aria-label={p} aria-current={page===p?"page":undefined} onClick={()=>navigate(p)}>{icon}<span>{p}</span></button>}
+ function reveal(entry:Entry,withLabel=false){
+ return <button className="reveal" title="Open containing folder in File Explorer" aria-label={"Open folder for "+label(entry)} onClick={async()=>{setError("");try{await invoke("open_inventory_folder",{runner,path:entry.path})}catch(e){setError(String(e))}}}><FolderOpen/>{withLabel&&"Open folder"}</button>
+ }
  const panel=item&&<aside>
    {full&&<button onClick={()=>setFull(false)}><ArrowLeft/> Back to {page.toLowerCase()}</button>}
    <Art item={item}/><div className="line"><h2>{label(item)}</h2><button aria-label="Favorite" aria-pressed={marked(item)} onClick={()=>star(item)}><Star fill={marked(item)?"currentColor":"none"}/></button></div>
    <p>{item.kind}</p>
+   {!demo&&<div className="ownerCard"><small>{item.owner?"Managed by":"File association"}</small><strong>{owner(item)}</strong></div>}
    <dl><dt>Runner</dt><dd>{runnerLabel}</dd><dt>{demo?"Version":"Size"}</dt><dd>{item.version??bytes(item.size)}</dd><dt>Source</dt><dd>{demo?"Sample data":"Local scan"}</dd></dl>
-   <h4>Location</h4><code>{item.path}</code>
+   <h4>Location</h4><code>{item.path}</code>{!demo&&reveal(item,true)}
    {full?<><h4>Verification</h4><p>{demo?"This example is independent of your installed files.":"File detected. Activation, package version and in-game loading have not been verified."}</p>{runner&&<code>{runner}</code>}</>:<button className="wide" onClick={()=>setFull(true)}>Full details <ArrowUpRight/></button>}
  </aside>;
  return <div className={compact?"app compact":"app"}>
@@ -100,12 +111,12 @@ export default function App(){
    <button onClick={()=>navigate("Library")}><ArrowLeft/> Return to library</button></section>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?"DESIGN PREVIEW":runnerLabel.toUpperCase()}</div><h1>{demo?"Sample library":"Local inventory"}</h1>
    <div>{all.length} {demo?"examples":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
-   {page==="Inventory"&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
-   <div className="tools"><h2>{page==="Favorites"?page:demo?"Mods":"Files"}</h2><div className="push"/>
-   <label><Search/><input aria-label="Search" placeholder="Search library" value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
+   <div className="tools">{page==="Inventory"&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
+   <div className="push"/>
+   <label><Search/><input aria-label="Search" placeholder={demo?"Search library":"Find file or mod"} value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
    <div className="switch">{[["List",List],["Grid",LayoutGrid],["Table",Table2]].map(([v,Icon])=><button key={String(v)} aria-label={String(v)} title={String(v)} aria-pressed={view===v} onClick={()=>{setView(String(v));save("view",String(v))}}><Icon/></button>)}</div>
    {!demo&&<button disabled={busy} aria-label="Rescan" title="Rescan" onClick={refresh}><RefreshCw/></button>}</div>
-   <div className="body"><section className={view}>{rows.map(e=><button className="row" key={e.path} aria-pressed={item===e} onClick={()=>select(e.path)}><Art item={e}/><div className="name"><b>{label(e)}</b><small>{e.kind}</small></div>{marked(e)&&<Star/>}<small>{e.version??bytes(e.size)}</small></button>)}
+   <div className="body"><section className={view}>{rows.map(e=><div className="inventoryRow" key={e.path}><button className="row" aria-pressed={item===e} onClick={()=>select(e.path)}><Art item={e}/><div className="name"><b>{label(e)}</b><small>{e.kind}</small>{!demo&&<span className={e.owner?"byMod":"byMod untracked"}>{owner(e)}</span>}</div>{marked(e)&&<Star/>}<small>{e.version??bytes(e.size)}</small></button>{!demo&&reveal(e)}</div>)}
    {!rows.length&&<p>{busy?"Reading folders…":error?"Check the folder settings.":query?"No matches.":page==="Favorites"?"Star an item in the library to keep it here.":"No supported plugin files found."}</p>}</section>{panel}</div></>}
    </main></div>
 }

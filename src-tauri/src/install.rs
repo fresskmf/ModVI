@@ -417,7 +417,14 @@ fn apply(pack: Package) -> Result<()> {
         return Err("Review interrupted installs in Changes first.".into());
     }
     manage::reserve_check(&db, &runner, &receipt.files)?;
-    let encoded = serde_json::to_string(&receipt).map_err(err)?;
+    let mut record = serde_json::to_value(&receipt).map_err(err)?;
+    record["installed_at"] = serde_json::json!(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(err)?
+            .as_secs()
+    );
+    let encoded = record.to_string();
     let tx = db.unchecked_transaction().map_err(err)?;
     tx.execute(
         "INSERT INTO installs(runner,receipt) VALUES(?1,?2)",

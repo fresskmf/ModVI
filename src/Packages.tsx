@@ -1,4 +1,4 @@
-import {ArrowLeft,ChevronRight,Star,Search,LayoutGrid,List,Table2,RefreshCw,GitFork,FileText} from "lucide-react";
+import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,History,Layers,Plus,SlidersHorizontal,PackageCheck,ArrowLeft,ChevronRight,Star,Search,LayoutGrid,List,Table2,RefreshCw,GitFork,FileText} from "lucide-react";
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
@@ -52,12 +52,15 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
    }catch(e){await run();setError(String(e));notify("Queue stopped. Completed previews are preserved.")}
    finally{setBusy(false)}
  }
+ const [tracking,track]=useState(false);
+ const [expanded,expand]=useState(false);
  const [source,setSource]=useState<{path:string;mods:Model["mods"]}>();
  async function browse(){
  setBusy(true);setSource(undefined);setError("");
  try{
  const path=await invoke<string|null>("choose_folder",{library:false});
  if(path){
+ if(path.toLowerCase()===runner.toLowerCase())throw new Error("Choose a different runner as the source.");
  const data=await invoke<Model>("manage",{runner:path,library,action:"list",id:"",arg:null});
  setSource({path,mods:data.mods});
  }
@@ -98,7 +101,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  setBusy(true);setError("");
  try{
  const result=await invoke<Model>("manage",{runner,library,action,id,arg});
- if(action==="list")setModel(result);else {edit(undefined);setEstimate(undefined);if(action==="remove")inspect("");if(action==="adopt"){pick([]);setName("")}await refresh()}
+ if(action==="list")setModel(result);else {edit(undefined);setEstimate(undefined);if(action==="remove")inspect("");if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
  return true;
  }catch(e){setError(String(e));return false}finally{setBusy(false)}
  }
@@ -187,23 +190,26 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {(profiles||model.profile==="Vanilla")&&warning&&<p className="warn">{warning}</p>}
   {updates&&<p>Review GitHub releases and queue a ZIP for a file preview. Pinned versions are skipped.</p>}
   {updates&&ready.length>1&&<button className="primary" onClick={()=>run("upgrade","",ready,"Apply all "+ready.length+" reviewed updates?")}>Apply all staged updates ({ready.length})</button>}
-  {profiles&&<aside><h2>{model.profile||"Current setup"}</h2>
- <p>Save the current versions, settings and enabled states. Vanilla disables managed mods only. JSON exports protect exact versions and settings in this runner’s library. Keep the database with your exports.</p>
+  {profiles&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><Layers/></span><div><small>ACTIVE PROFILE</small><h2>{model.profile||"Current setup"}</h2></div><button onClick={()=>transfer("")}>Export current</button></div>
+ <p>Snapshots keep versions, settings and enabled mods. Exported JSON needs the original library.</p>
  <div className="actions"><input aria-label="New profile name" placeholder="New profile name" value={profile} onChange={e=>setProfile(e.target.value)}/>
- <button disabled={!profile} onClick={()=>run("snapshot",profile)}>Save snapshot</button>
+ <button className="primary" disabled={!profile} onClick={()=>run("snapshot",profile)}><Plus/>Save snapshot</button>
  <button disabled={!profile} onClick={()=>transfer()}>Import JSON</button>
- <button onClick={()=>transfer("")}>Export current</button></div>
- {["Vanilla",...Object.keys(model.profiles)].map(n=><div key={n} className="actions"><b>{n}</b>
+ </div>
+ {["Vanilla",...Object.keys(model.profiles)].map(n=><div key={n} className="savedSetup"><div><b>{n}</b><small>{n==="Vanilla"?"Disable managed mods only":Object.values(model.profiles[n]).filter(m=>!m.disabled).length+" enabled · "+Object.keys(model.profiles[n]).length+(Object.keys(model.profiles[n]).length===1?" mod":" mods")}</small></div>
  <button onClick={()=>run("switch",n,null,"Apply "+n+" and save this setup as Previous? "+(n==="Vanilla"?warning:""))}>Apply</button>
  {n!=="Vanilla"&&<><button disabled={!profile} onClick={()=>run("duplicate",profile,n)}>Duplicate</button>
  <button onClick={()=>transfer(n)}>Export</button>
  <button onClick={()=>run("deleteProfile",n,null,"Delete saved profile "+n+"?")}>Delete</button></>}</div>)}</aside>}
-  {profiles&&<details><summary>Copy from another runner · experimental</summary>
- <p>Use a shared library. Copy the saved version and settings, then check compatibility before enabling.</p>
- <button onClick={browse}>Choose source runner</button>
- {source&&<><code>{source.path}</code>{!Object.keys(source.mods).length&&<p>No managed packages here.</p>}
- {Object.entries(source.mods).map(([id,m])=><button key={id} onClick={()=>run("migrate",id,source.path,"Copy saved "+m.name+" to this runner as disabled?")}>{m.name} · {m.source}</button>)}</>}
- </details>}
+  {profiles&&<aside className="workCard">
+ <div className="cardTop"><span className="workIcon"><ArrowRightLeft/></span><div><div className="cardTitle"><h2>Copy from another runner</h2><small className="pill">Experimental</small></div>
+ <p>Bring over a saved mod and its settings. The copy starts disabled.</p></div>
+ <button onClick={browse}><FolderOpen/>{source?"Change source":"Choose source runner"}</button></div>
+ {source&&<><div className="route"><div><small>FROM</small><code>{source.path}</code></div><ChevronRight/><div><small>TO</small><code>{runner}</code></div></div>
+ {!Object.keys(source.mods).length&&<p>No managed mods found in this library for the selected runner.</p>}
+ {Object.entries(source.mods).map(([id,m])=><div key={id} className="savedSetup"><div><b>{m.name}</b><small>{m.source.split(" · ")[1]||"Local"} · {Object.keys(m.files).length} files</small></div><button onClick={()=>run("migrate",id,source.path,"Copy saved "+m.name+" to this runner as disabled?")}>Copy mod</button></div>)}
+ <button onClick={()=>setSource(undefined)}>Cancel</button></>}
+ </aside>}
  {!profiles&&<div className={"shelf "+(home?view:"List")}>
  {home&&view==="Table"&&<div className="tableHeading"><span>Mod</span><span>Version</span><span>Status</span></div>}
  {visible.map(([key,mod])=>{
@@ -218,18 +224,22 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {!home&&<ChevronRight/>}</button>
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
  </article>})}</div>}
- {!visible.length&&!busy&&!profiles&&<aside>{changes?"No managed file changes to review.":updates?"No pending GitHub releases.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
+ {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending GitHub releases.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
  {changes&&<>
-  {local.length>0&&<details><summary>Track existing mod files ({local.length})</summary>
+  {local.length>0&&<aside className="workCard"><div className="cardTop"><span className="workIcon"><PackageCheck/></span><div><h2>Untracked files</h2><p>{local.length} files found in the mods folder.</p></div><button aria-expanded={tracking} onClick={()=>track(!tracking)}>{tracking?"Close":"Track existing files"}<ChevronDown/></button></div>{tracking&&<>
  <p>Only select files owned by this package. Tracking allows ModVI to remove these files.</p>
  <input placeholder="Package name" value={name} onChange={e=>setName(e.target.value)}/>
  {local.map(f=><label key={f}><input type="checkbox" checked={selected.includes(f)} onChange={e=>pick(e.target.checked?[...selected,f]:selected.filter(x=>x!==f))}/>{f}</label>)}
- <button disabled={!name.trim()||!selected.length} onClick={()=>run("adopt",name,selected)}>Track selected files</button></details>}
-  <details open={changes}><summary>Activity · {model.activity.length}</summary>{model.activity.map((e,i)=><p key={i}>{e.time?new Date(e.time*1000).toLocaleString()+" · ":""}{e.text}</p>)}</details>
-  {changes&&<aside><h2>Library storage</h2><p>Review rollback entries beyond your limits and unused data across the library. Saved profiles, exports, recovery records and personal builds stay protected.</p>
- <button disabled={busy} onClick={calculate}>Estimate cleanup</button>
+ <button disabled={!name.trim()||!selected.length} onClick={()=>run("adopt",name,selected)}>Track selected files</button></>}</aside>}
+  <aside className="workCard activityCard"><div className="cardTop"><span className="workIcon"><Activity/></span><div><h2>Activity</h2><p>Recent changes to this runner</p></div><span className="pill">{model.activity.length} {model.activity.length===1?"event":"events"}</span></div>
+ {model.activity.slice(0,expanded?80:5).map((event,index)=><EventRow key={index} {...event}/>)}
+ {!model.activity.length&&<p>Install or manage a mod to see its history here.</p>}
+ {model.activity.length>5&&<button className="moreEvents" onClick={()=>expand(!expanded)}>{expanded?"Show recent only":"View all activity"}<ChevronDown/></button>}
+ </aside>
+  <aside className="workCard"><div className="cardTop"><span className="workIcon"><HardDrive/></span><div><h2>Library storage</h2><p>Review unused data before cleanup. Profiles, exports, recovery files and personal builds stay protected.</p></div>
+ <button disabled={busy} onClick={calculate}>Estimate cleanup</button></div>
  {estimate&&<><p>{estimate.count} rollback entries · {estimate.blobs} unused files · {estimate.bytes.toLocaleString()} bytes reusable inside SQLite</p>
- <button disabled={busy||!(estimate.count||estimate.blobs)} onClick={()=>run("clean","",estimate.token,"Remove the reviewed rollback entries and unused data? This cannot be undone.")}>Approve cleanup</button></>}</aside>}
+ <button disabled={busy||!(estimate.count||estimate.blobs)} onClick={()=>run("clean","",estimate.token,"Remove the reviewed rollback entries and unused data? This cannot be undone.")}>Approve cleanup</button></>}</aside>
  </>}
  </>}
   {queue.length>0&&<aside><h2>Download queue</h2>{queue.map(j=><p key={j.id}>{j.name}</p>)}<progress value={completed} max={queue.length}/><div className="actions"><button disabled={busy} onClick={processQueue}>Download for review</button><button disabled={busy} onClick={()=>setQueue([])}>Clear</button></div></aside>}
@@ -254,4 +264,14 @@ function Artwork({mod,id,editable=false}:{mod:Mod;id:string;editable?:boolean}){
  {custom&&<button onClick={()=>save("")}>Reset</button>}{problem&&<small>{problem}</small>}
  </>}
  </div>
+}
+const actions:Record<string,string>={beta:"Release channel changed",pin:"Version pin changed",toggle:"Deployment changed",remove:"Mod removed",sync:"External edits accepted",restore:"Files restored",adopt:"Files tracked",stage:"Update staged",upgrade:"Update applied",cancel:"Update discarded",switch:"Profile applied",duplicate:"Profile duplicated",deleteProfile:"Profile deleted",snapshot:"Snapshot saved",compatibility:"Compatibility updated",saveConfig:"Settings saved",undoConfig:"Settings restored",rollback:"Version restored",linkDev:"Personal build linked",switchBuild:"Build switched",migrate:"Copied from another runner",retain:"Retention changed",undo:"Removal undone",import:"Profile imported",recover:"Deployment recovered"};
+function EventRow({text,time}:{text:string;time:number}){
+ const [action,...rest]=text.split(" · ");
+ const install=text.startsWith("Installed ");
+ const title=install?"Installed":actions[action]||action;
+ const detail=install?text.slice(10):rest.join(" · ");
+ const Icon=install?PackageCheck:["beta","pin","retain","saveConfig","compatibility"].includes(action)?SlidersHorizontal:History;
+ const date=time?new Date(time*1000):null;
+ return <div className="eventLine"><span><Icon/></span><div><strong>{detail||title}</strong>{detail&&<small>{title}</small>}</div>{date?<time dateTime={date.toISOString()} title={date.toLocaleString()}>{date.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}<small>{date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})}</small></time>:<small>Time unavailable</small>}</div>
 }

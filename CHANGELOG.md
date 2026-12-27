@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.7 — File ownership and runner activity
+
+- Show mod names alongside files in Inventory, search by mod and open containing folders in File Explorer. Known external plugins are labeled separately from managed files.
+- Show recent activity as readable events. Present profile actions, runner transfers, untracked files and storage cleanup in dedicated panels.
+
 ## 0.9.6 — Focused library and framework setup
 
 - Browse compact rows, cards or a table. Filter favorites, personal builds and disabled mods. Open a mod for Overview, Release notes, Files, Settings, Versions and Personal builds.

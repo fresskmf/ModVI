@@ -34,11 +34,11 @@ Select **Add mod → Import from GitHub**. Paste a public repository URL such as
 
 The importer checks the asset length and any published SHA-256 digest. A matching checksum does not prove a mod is trustworthy. The native installer still requires your confirmation. A Modmee setup ZIP needs separate setup.
 
-## ModVI 0.9.6 workflows
+## ModVI 0.9.7 workflows
 
 Back up your library before upgrading. Older app versions cannot preserve all 0.9.5 metadata. Close the game and launcher before applying changes. Use the original launcher for gameplay.
 
-- **Library** groups managed files by package. Inventory lists scanned files separately. Larger controls are on the mod page. Select Changes to track existing files. Favorites, My Forks and Disabled are Library filters.
+- **Library** groups managed files by package. Inventory lists scanned plugins and tracked companion files. Search by file or mod and use the folder icon to open the containing directory in File Explorer. Detected associations use known plugin paths. Untracked means no owner was identified. Larger controls are on the mod page. Select Changes to track existing files. Favorites, My Forks and Disabled are Library filters.
 - **Native switches** use VODKA’s [disabled filename convention](https://git.gtahub.st/github/git.vodka.build--skuza--vodka/src/branch/main/launcher/src-tauri/src/mods.rs) for top-level DLL and ASI files. ModVI verifies and writes the target names through its recovery journal and keeps companion files. It leaves the launcher’s saved profile JSON alone. Other layouts use removal and restoration from the library. A deployed plugin still needs native loading enabled.
 - **Updates** checks GitHub releases when the management views load. Review the asset, tag and staged files before applying. A different tag may be older. Pins, prereleases and rollback history are per package.
 - **Changes** lets you adopt or revert changes and recover interrupted installs. Cleanup requires approval. The default limit is three versions including the current one. Protected files stay available. Space is returned for reuse inside SQLite and the database file may stay the same size.

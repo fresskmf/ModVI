@@ -291,7 +291,9 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     while let Some(row) = rows.next().map_err(err)? {
         let n: i64 = row.get(0).map_err(err)?;
         let text: String = row.get(1).map_err(err)?;
-        let r: Receipt = serde_json::from_str(&text).map_err(err)?;
+        let receipt: Value = serde_json::from_str(&text).map_err(err)?;
+        let installed_at = receipt["installed_at"].as_u64().unwrap_or(0);
+        let r: Receipt = serde_json::from_value(receipt).map_err(err)?;
         let files: Files = r.files.into_iter().zip(r.hashes).collect();
         let name = r
             .source
@@ -302,8 +304,10 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
             .next()
             .unwrap_or("")
             .to_owned();
-        lib.activity
-            .insert(0, json!({"time":0,"text":format!("Installed {}",name)}));
+        lib.activity.insert(
+            0,
+            json!({"time":installed_at,"text":format!("Installed {}",name)}),
+        );
         lib.mods.insert(
             n.to_string(),
             Mod {
@@ -1316,6 +1320,20 @@ mod tests {
         );
     }
     #[test]
+    fn inventory_follows_native_switches_and_removal() {
+        let (r, l) = setup();
+        let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
+        let row = op("adopt", "Motels", json!(["a.dll", "a.ini"])).unwrap();
+        let id = row["mods"].as_object().unwrap().keys().next().unwrap();
+        let db = open_db(l.path()).unwrap();
+        let owners = || inventory_owners(&db, r.path()).unwrap();
+        assert_eq!(owners()["mods/a.ini"], "Motels");
+        op("toggle", id, Value::Null).unwrap();
+        assert_eq!(owners()["mods/a.dll.disabled"], "Motels");
+        op("remove", id, Value::Null).unwrap();
+        assert!(owners().is_empty());
+    }
+    #[test]
     fn lifecycle() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -1334,6 +1352,64 @@ mod tests {
     }
 }
 
+// Inventory is a read-only view, including installs not yet imported by the Library page.
+pub fn inventory_owners(db: &Connection, root: &Path) -> Result<BTreeMap<String, String>> {
+    let key = root
+        .canonicalize()
+        .map_err(err)?
+        .to_string_lossy()
+        .into_owned();
+    let mut lib = Library::default();
+    if db.table_exists(None, "managed").map_err(err)? {
+        let raw: Option<String> = db
+            .query_row("SELECT state FROM managed WHERE root=?1", [&key], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(err)?;
+        if let Some(raw) = raw {
+            lib = serde_json::from_str(&raw).map_err(err)?;
+        }
+    }
+    let mut owners = BTreeMap::new();
+    let mut record = |f: &str, name: &str| {
+        let p = format!("mods/{}", f.replace('\\', "/").to_lowercase());
+        owners.insert(p.clone(), name.to_string());
+        if native_file(f) {
+            owners.insert(format!("{p}.disabled"), name.to_string());
+        }
+    };
+    for item in lib.mods.values() {
+        for f in item.files.keys() {
+            record(f, &item.name)
+        }
+    }
+    if db.table_exists(None, "installs").map_err(err)? {
+        let mut stmt = db
+            .prepare(
+                "SELECT receipt FROM installs WHERE runner=?1 AND complete=1 AND id>?2 ORDER BY id",
+            )
+            .map_err(err)?;
+        let rows = stmt
+            .query_map(params![key, lib.seen], |r| r.get::<_, String>(0))
+            .map_err(err)?;
+        for row in rows {
+            let receipt: Receipt = serde_json::from_str(&row.map_err(err)?).map_err(err)?;
+            let name = receipt
+                .source
+                .split(" · ")
+                .next()
+                .unwrap_or("")
+                .rsplit('/')
+                .next()
+                .unwrap_or("");
+            for f in receipt.files {
+                record(&f, name)
+            }
+        }
+    }
+    Ok(owners)
+}
 pub fn reserve_check(db: &Connection, root: &Path, files: &[String]) -> Result<()> {
     if db.table_exists(None, "recovery").map_err(err)?
         && db
