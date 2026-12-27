@@ -104,6 +104,9 @@ fn blob(db: &Connection, hash: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 fn shareable(f: &str) -> bool {
+    if f.starts_with(":scripts/lib/") {
+        return true;
+    }
     matches!(
         f.rsplit('.').next().unwrap_or("").to_lowercase().as_str(),
         "dds" | "jpg" | "jpeg" | "webp" | "png" | "wav" | "ogg" | "ytd" | "ydr"
@@ -293,7 +296,114 @@ fn deploy(
     Ok(())
 }
 
+use crate::github::collections::Bundle;
+
+pub(crate) fn install_components(root: &Path, library: &Path, bundles: Vec<Bundle>) -> Result<()> {
+    run_inner(
+        root,
+        library,
+        "Install collection",
+        "",
+        Value::Null,
+        Some(bundles),
+    )
+    .map(|_| ())
+}
+fn add_components(
+    root: &Path,
+    library: &Path,
+    db: &Connection,
+    lib: &mut Library,
+    before: &mut Files,
+    bundles: Vec<Bundle>,
+) -> Result<()> {
+    let claims = crate::ownership::load(root, db)?;
+    for bundle in bundles {
+        let info = bundle.origin;
+        let id = info.key();
+        let part = &info.component;
+        if lib.mods.contains_key(&id) {
+            return Err(format!("{} is already in your Library.", part.name));
+        }
+        let source = format!(
+            "Collection · {} · {} @ {}",
+            part.version, info.repo, info.commit
+        );
+        let mut manifest = vault::Manifest::default();
+        manifest.analysis.method = "Collection component".into();
+        manifest.analysis.requires_vise = true;
+        manifest.analysis.plugin = part
+            .files
+            .iter()
+            .any(|f| f.install_rel.starts_with("bin/plugins/"));
+        manifest.folder = format!(
+            "packages/mod-collection-{}/v-{}",
+            &digest(id.as_bytes())[..20],
+            info.commit
+        );
+        let mut files = Files::new();
+        for (f, (original, data)) in part.files.iter().zip(&bundle.files) {
+            let destination = f.destination()?;
+            let hash = store(db, data)?;
+            if !hash.eq_ignore_ascii_case(&f.sha256) || original != &f.pack_rel {
+                return Err("Collection data changed.".into());
+            }
+            if let Some(key) = &destination {
+                crate::ownership::protect(&claims, std::iter::once(key))?;
+                let mut selected = hash.clone();
+                if !before.contains_key(key) {
+                    if let Some(existing) = read(root, key)? {
+                        if config(key) {
+                            selected = store(db, &existing)?;
+                            before.insert(key.clone(), selected.clone());
+                        } else {
+                            return Err(format!(
+                                "{} already exists. Inspect Inventory before installing {}.",
+                                analysis::location(key),
+                                part.name
+                            ));
+                        }
+                    }
+                }
+                files.insert(key.clone(), selected);
+            }
+            manifest.items.insert(
+                original.clone(),
+                vault::Item {
+                    hash,
+                    bytes: data.len(),
+                    kind: vault::category(original).into(),
+                    destination,
+                    selectable: false,
+                },
+            );
+        }
+        manifest.collection = Some(info.clone());
+        vault::save(library, &source, &manifest, &bundle.files)?;
+        lib.mods.insert(
+            id,
+            Mod {
+                name: part.name.clone(),
+                manifest,
+                source,
+                files,
+                ..Default::default()
+            },
+        );
+    }
+    check_owners(&lib.mods)
+}
 fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Result<Value> {
+    run_inner(root, library, action, id, arg, None)
+}
+fn run_inner(
+    root: &Path,
+    library: &Path,
+    action: &str,
+    id: &str,
+    arg: Value,
+    bundles: Option<Vec<Bundle>>,
+) -> Result<Value> {
     let _guard = LOCK.lock().map_err(err)?;
     if crate::runner_name(root).is_none() {
         return Err("Runner folder unavailable.".into());
@@ -475,6 +585,19 @@ fn run(root: &Path, library: &Path, action: &str, id: &str, arg: Value) -> Resul
     let mut before = live;
     let mut desired = None;
     match action {
+        "Install collection" => {
+            if !issues.is_empty() {
+                return Err("Resolve managed changes first.".into());
+            }
+            add_components(
+                root,
+                library,
+                &db,
+                &mut lib,
+                &mut before,
+                bundles.ok_or("Missing verified payload")?,
+            )?;
+        }
         "reviewReset" | "resetManaged" => {
             if !issues.is_empty() {
                 return Err("Resolve external changes before removing files.".into());
@@ -1254,6 +1377,107 @@ mod tests {
         database(lib.path()).unwrap();
         (root, lib)
     }
+    fn component(id: &str, version: &str, items: &[(&str, &[u8])]) -> Bundle {
+        use crate::github::collections::*;
+        let files = items
+            .iter()
+            .map(|(path, bytes)| File {
+                pack_rel: format!("pack/bin/{path}"),
+                install_rel: format!("bin/{path}"),
+                size_bytes: bytes.len() as u64,
+                sha256: digest(bytes),
+                preserve_if_exists: config(path),
+            })
+            .collect();
+        let component = Component {
+            id: id.into(),
+            name: id.into(),
+            files,
+            version: version.into(),
+            summary: String::new(),
+            category: String::new(),
+            requires_prompt_hub: false,
+            hotkeys: vec![],
+            optional_synergies: vec![],
+            upstream: Value::Null,
+        };
+        Bundle {
+            origin: Origin {
+                repo: "author/catalog".into(),
+                commit: digest(version.as_bytes())[..40].into(),
+                total: 3,
+                pack_version: version.into(),
+                component,
+            },
+            files: items
+                .iter()
+                .map(|(path, b)| (format!("pack/bin/{path}"), b.to_vec()))
+                .collect(),
+        }
+    }
+    #[test]
+    fn independent_collection() {
+        let (r, l) = setup();
+        let root = r.path();
+        let library = l.path();
+        fs::create_dir(root.join("plugins")).unwrap();
+        fs::write(root.join("plugins/opt.ini"), b"mine").unwrap();
+        let a = || {
+            component(
+                "one",
+                "1.0",
+                &[
+                    ("plugins/opt.asi", b"plugin"),
+                    ("plugins/opt.ini", b"default"),
+                ],
+            )
+        };
+        let b = || {
+            component(
+                "two",
+                "1.0",
+                &[
+                    ("scripts/sample.luau", b"script"),
+                    ("scripts/lib/shared.luau", b"shared"),
+                ],
+            )
+        };
+        let c = || {
+            component(
+                "three",
+                "1.0",
+                &[
+                    ("scripts/extra.luau", b"extra"),
+                    ("scripts/lib/shared.luau", b"shared"),
+                ],
+            )
+        };
+        let id = b().origin.key();
+        let other = c().origin.key();
+        install_components(root, library, vec![a(), b(), c()]).unwrap();
+        assert!(install_components(root, library, vec![a()]).is_err());
+        assert_eq!(fs::read(root.join("plugins/opt.ini")).unwrap(), b"mine");
+        let op = |action: &str, id: &str| run(root, library, action, id, Value::Null).unwrap();
+        assert_eq!(op("list", "")["mods"].as_object().unwrap().len(), 3);
+        op("toggle", &id);
+        assert!(!root.join("scripts/sample.luau").exists());
+        assert!(root.join("scripts/lib/shared.luau").exists());
+        op("toggle", &id);
+        op("remove", &other);
+        assert!(root.join("scripts/lib/shared.luau").exists());
+        op("remove", &id);
+        assert!(!root.join("scripts/lib/shared.luau").exists());
+        assert!(root.join("plugins/opt.asi").exists());
+    }
+    #[test]
+    fn collection_collision_is_atomic() {
+        let (r, l) = setup();
+        let a = component("one", "1", &[("scripts/test.luau", b"x")]);
+        let b = component("two", "1", &[("mods/a.dll", b"conflict")]);
+        assert!(install_components(r.path(), l.path(), vec![a, b]).is_err());
+        assert!(!r.path().join("scripts/test.luau").exists());
+        assert_eq!(fs::read(r.path().join("mods/a.dll")).unwrap(), b"old");
+    }
     #[test]
     fn history_preserves_config() {
         let mut m = Mod::default();
@@ -1811,7 +2035,7 @@ pub fn logical_inventory(runner: PathBuf, library: PathBuf) -> Result<Vec<Value>
         let mut files = vec![];
         for f in m.files.keys() {
             let disk = placed(m, f).map(|rel| analysis::location(&rel));
-            files.push(json!({"path":f.strip_prefix(analysis::PLUGINS).unwrap_or(f),"disk":disk,"kind":vault::category(f)}));
+            files.push(json!({"path":f.strip_prefix(analysis::PLUGINS).or_else(||f.strip_prefix(":scripts/")).unwrap_or(f),"disk":disk,"kind":vault::category(f)}));
         }
         for (f, item) in &m.manifest.items {
             if item.destination.is_none() {

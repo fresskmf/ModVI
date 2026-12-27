@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Manifest {
+    pub collection: Option<crate::github::collections::Origin>,
     pub analysis: analysis::Analysis,
     pub folder: String,
     pub root: String,
@@ -61,7 +62,7 @@ pub fn category(f: &str) -> &'static str {
     {
         return "Source";
     }
-    if matches!(ext, "dll" | "asi") {
+    if matches!(ext, "dll" | "asi" | "lua" | "luau") {
         return "Plugin";
     }
     if manage::config(f) {

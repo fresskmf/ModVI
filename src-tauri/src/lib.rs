@@ -141,7 +141,7 @@ fn scan_claims(
         return Err("Select a supported runner folder.".into());
     }
     let mut items = vec![];
-    for dir in ["mods", "plugins"] {
+    for dir in ["mods", "plugins", "scripts"] {
         let base = root.join(dir);
         if !base.try_exists().map_err(err)? {
             continue;
@@ -313,7 +313,7 @@ fn inventory_folder(root: &Path, relative: &Path) -> Result<PathBuf, String> {
     let Some(std::path::Component::Normal(base)) = parts.next() else {
         return Err("Invalid inventory path.".into());
     };
-    if base != "mods" && base != "plugins" {
+    if base != "mods" && base != "plugins" && base != "scripts" {
         return Err("Not an inventory folder.".into());
     }
     let mut path = root.join(base);
@@ -426,6 +426,7 @@ pub fn run() {
             app_update::app_update_status,
             app_update::download_app_update,
             github::collections::collection_catalog,
+            github::collections::install_collection,
             github::github_release
         ])
         .run(tauri::generate_context!())

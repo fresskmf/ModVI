@@ -2,14 +2,20 @@ use super::*;
 
 pub const PLUGINS: &str = ":plugins/";
 pub fn location(key: &str) -> String {
-    if let Some(f) = key.strip_prefix(PLUGINS) {
+    if let Some(f) = key.strip_prefix(":scripts/") {
+        format!("scripts/{f}")
+    } else if let Some(f) = key.strip_prefix(PLUGINS) {
         format!("plugins/{f}")
     } else {
         format!("mods/{key}")
     }
 }
 pub fn validate_key(key: &str) -> Result<()> {
-    valid(key.strip_prefix(PLUGINS).unwrap_or(key))
+    valid(
+        key.strip_prefix(PLUGINS)
+            .or_else(|| key.strip_prefix(":scripts/"))
+            .unwrap_or(key),
+    )
 }
 
 #[derive(Deserialize, Default)]

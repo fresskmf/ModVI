@@ -3,8 +3,8 @@ import {invoke} from "@tauri-apps/api/core";
 import {FileText,FolderOpen,PackageCheck,ChevronDown} from "lucide-react";
 
 type Item={kind:string;hash:string;bytes:number;destination:string|null;selectable:boolean};
-export const destination=(path:string)=>path.startsWith(":plugins/")?path.slice(1):"mods/"+path;
-export type Manifest={analysis?:{method:string;reason:string;installers:string[];external_only:boolean;plugin:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
+export const destination=(path:string)=>(path.startsWith(":plugins/")||path.startsWith(":scripts/"))?path.slice(1):"mods/"+path;
+export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;reason:string;installers:string[];external_only:boolean;plugin:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
 export type Plan={root:string;prefix:string;extras:string[];omit:string[]};
 type Props={manifest:Manifest;onReview?:(plan:Plan)=>void;dirty?:(changed:boolean)=>void};
 export function Deployment({manifest,onReview,dirty}:Props){

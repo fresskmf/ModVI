@@ -195,6 +195,216 @@ mod tests {
         let link = std::env::var("MODVI_COLLECTION").unwrap();
         let c = fetch(&client().unwrap(), &link, None).unwrap().unwrap();
         println!("{} {} components at {}", c.repo, c.mods.len(), c.commit);
-        assert!(!c.mods.is_empty());
+        let ids = c.mods.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let data = download_selection(&client().unwrap(), &c, &ids).unwrap();
+        println!(
+            "Verified {} files",
+            data.iter().map(|b| b.files.len()).sum::<usize>()
+        );
+        assert_eq!(data.len(), ids.len());
     }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Origin {
+    pub repo: String,
+    pub commit: String,
+    pub component: Component,
+    pub total: usize,
+    pub pack_version: String,
+}
+impl Origin {
+    pub fn key(&self) -> String {
+        format!("collection:{}/{}", self.repo, self.component.id).to_lowercase()
+    }
+}
+pub struct Bundle {
+    pub origin: Origin,
+    pub files: Payload,
+}
+fn protected(path: &str, rule: &str) -> bool {
+    let p = path.to_lowercase();
+    let r = rule.to_lowercase();
+    if r.ends_with('/') {
+        return p.starts_with(&r);
+    }
+    if let Some((a, b)) = r.split_once('*') {
+        return p.starts_with(a) && p.ends_with(b);
+    }
+    p == r
+}
+impl File {
+    pub fn destination(&self) -> Result<Option<String>> {
+        let path = &self.install_rel;
+        if path != &self.pack_rel[5..] || !path.split('/').all(safe) {
+            return Err(format!("Unsupported collection mapping: {path}"));
+        }
+        let lower = path.to_ascii_lowercase();
+        let ext = lower.rsplit('.').next().unwrap_or("");
+        if !path.starts_with("bin/") && matches!(ext, "md" | "txt") {
+            return Ok(None);
+        }
+        let rel = path
+            .strip_prefix("bin/")
+            .ok_or("Unsupported installation root")?;
+        let key = if rel.starts_with("plugins/")
+            && matches!(
+                ext,
+                "asi"
+                    | "dll"
+                    | "ini"
+                    | "txt"
+                    | "json"
+                    | "cfg"
+                    | "toml"
+                    | "wav"
+                    | "ogg"
+                    | "png"
+                    | "dds"
+            ) {
+            format!(":{rel}")
+        } else if rel.starts_with("scripts/")
+            && matches!(
+                ext,
+                "lua" | "luau" | "ini" | "json" | "txt" | "wav" | "ogg" | "png" | "cfg"
+            )
+        {
+            format!(":{rel}")
+        } else if let Some(name) = rel.strip_prefix("mods/").filter(|_| {
+            matches!(
+                ext,
+                "asi" | "dll" | "ini" | "txt" | "cfg" | "json" | "toml" | "png" | "dds"
+            )
+        }) {
+            name.to_string()
+        } else {
+            return Err(format!("Unsupported collection destination: {path}"));
+        };
+        crate::install::analysis::validate_key(&key)?;
+        Ok(Some(key))
+    }
+}
+fn selected(cat: &Catalog, ids: &[String]) -> Result<Vec<Component>> {
+    let list = cat
+        .mods
+        .iter()
+        .filter(|m| ids.contains(&m.id))
+        .cloned()
+        .collect::<Vec<_>>();
+    if list.len() != ids.len() || ids.is_empty() {
+        return Err("Select distinct components from this catalog.".into());
+    }
+    let mut left = MAX;
+    for m in &list {
+        let mut paths = HashSet::new();
+        for f in &m.files {
+            if let Some(dest) = f.destination()? {
+                if !paths.insert(dest.to_lowercase())
+                    || cat
+                        .preserve_paths_never_overwrite
+                        .iter()
+                        .any(|r| protected(&f.install_rel, r))
+                {
+                    return Err(format!("Duplicate or protected path: {}", f.install_rel));
+                }
+            }
+            left = left
+                .checked_sub(f.size_bytes)
+                .ok_or("Selection exceeds 256 MiB.")?;
+        }
+        if paths.is_empty() {
+            return Err(format!("No deployable files in {}", m.name));
+        }
+    }
+    Ok(list)
+}
+fn checked(file: &File, data: &[u8]) -> Result<()> {
+    if file.size_bytes != data.len() as u64
+        || !file
+            .sha256
+            .eq_ignore_ascii_case(&format!("{:x}", Sha256::digest(data)))
+    {
+        return Err(format!(
+            "Size or SHA-256 mismatch for {}. Nothing installed.",
+            file.pack_rel
+        ));
+    }
+    Ok(())
+}
+fn download_selection(c: &Client, cat: &Catalog, ids: &[String]) -> Result<Vec<Bundle>> {
+    let mut result = vec![];
+    for component in selected(cat, ids)? {
+        let mut files = vec![];
+        for f in &component.files {
+            let data = get(c, &raw(&cat.repo, &cat.commit, &f.pack_rel), f.size_bytes)?;
+            checked(f, &data)?;
+            files.push((f.pack_rel.clone(), data));
+        }
+        result.push(Bundle {
+            origin: Origin {
+                repo: cat.repo.clone(),
+                commit: cat.commit.clone(),
+                component,
+                total: cat.mods.len(),
+                pack_version: cat.pack_version.clone(),
+            },
+            files,
+        });
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn install_collection(
+    link: String,
+    revision: String,
+    ids: Vec<String>,
+    runner: PathBuf,
+    library: PathBuf,
+) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = client()?;
+        let mut cat = fetch(&client, &link, Some(&revision))?.ok_or("Catalog missing")?;
+        let bundles = download_selection(&client, &cat, &ids)?;
+        check(&mut cat, &runner)?;
+        let prompt = bundles
+            .iter()
+            .any(|b| b.origin.component.requires_prompt_hub);
+        cat.missing
+            .retain(|s| prompt || !s.starts_with("PromptHub"));
+        if !cat.missing.is_empty() {
+            return Err(format!("Missing prerequisites: {}", cat.missing.join(", ")));
+        }
+        crate::install::manage::install_components(&runner, &library, bundles)
+    })
+    .await
+    .map_err(err)?
+}
+#[test]
+fn mappings_and_hashes() {
+    let mut f = File {
+        install_rel: "bin/scripts/a.luau".into(),
+        pack_rel: "pack/bin/scripts/a.luau".into(),
+        sha256: format!("{:x}", Sha256::digest(b"test")),
+        size_bytes: 4,
+        preserve_if_exists: false,
+    };
+    assert_eq!(f.destination().unwrap().unwrap(), ":scripts/a.luau");
+    assert!(checked(&f, b"test").is_ok());
+    assert!(checked(&f, b"edit").is_err());
+    for path in [
+        "bin/../bad",
+        "bin/vodka.exe",
+        "bin/scripts/bad.exe",
+        "bin/plugins/../x.asi",
+        "bin/scripts/CON.lua",
+    ] {
+        f.pack_rel = format!("pack/{path}");
+        f.install_rel = path.into();
+        assert!(f.destination().is_err());
+    }
+    assert!(protected(
+        "bin/plugins/foo_user.txt",
+        "bin/plugins/foo*.txt"
+    ));
 }

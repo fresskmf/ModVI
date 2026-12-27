@@ -11,3 +11,4 @@
 .collection code{display:block;overflow-wrap:anywhere;padding:5px 0}
 .collection p{font-size:13px;color:var(--muted)}
 .collection .warn{color:#ffce8d}
+.collectionHead{grid-column:1/-1;display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px 0 6px}.collectionHead h3{margin:0}.collectionHead small{color:var(--muted)}.collectionHead button{margin-left:auto}

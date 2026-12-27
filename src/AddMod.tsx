@@ -76,6 +76,7 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
    })
  }
  function back(){setCatalog(undefined);guideFor("");urlMode(false);if(!preview)showGithub(false);setRelease(undefined);setPreview(undefined);setRecords(undefined);approve(false);setError("");void invoke("discard")}
+ useEffect(()=>{if(repo&&!repo.includes("/releases/"))lookup()},[repo]);
  function lookup(){
    void run("Looking up public releases…",async()=>{
      if(direct){setPreview(await invoke<Preview>("zip_link",{runner,library,link:link.trim()}));return}
@@ -97,7 +98,10 @@ export default function AddMod({repo,frameworks,drop,runner,library,close,refres
  <button aria-label="Close" disabled={!!busy} onClick={dismiss}><X/></button></div>
  {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
  <fieldset disabled={!!busy}>
- {catalog?<Collection catalog={catalog} back={()=>setCatalog(undefined)}/>:setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
+ {catalog?<Collection runner={runner} library={library} install={ids=>void run("Verifying selected files and installing…",async()=>{
+   await invoke("install_collection",{runner,library,link:"https://github.com/"+catalog.repo,revision:catalog.commit,ids});
+   await refresh();close()
+ })} catalog={catalog} back={()=>setCatalog(undefined)}/>:setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
  <p>{done.files.some(f=>f.startsWith(":plugins/"))?"Check your plugin loader.":"Check the native mod switches in the launcher."} In-game loading is still unverified.</p>
  <button className="primary wide" onClick={dismiss}>Back to library</button></>:
  records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}

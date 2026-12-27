@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.23 — Managed collection deployment
+
+- Verify the selected files against the pinned manifest, keep configuration and deploy through the recovery journal.
+- Track individual components across Library, profiles and Inventory. Check shared VISE and PromptHub prerequisites.
+
 ## 0.9.22 — Collection discovery and selection
 
 - Detect public GitHub repositories with a gta6-mod-pack.v1 manifest and pin the catalog to a commit.

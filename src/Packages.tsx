@@ -1,5 +1,6 @@
 import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,History,Layers,Plus,SlidersHorizontal,PackageCheck,ArrowLeft,ChevronRight,Star,Search,LayoutGrid,List,Table2,RefreshCw,GitFork,FileText} from "lucide-react";
-import {useEffect,useState,useRef} from "react";
+import {openCollection} from "./Collection";
+import {Fragment,useEffect,useState,useRef} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import "./Packages.css";
 import {destination,Archive,Documents,Deployment,type Manifest} from "./Manifest";
@@ -109,6 +110,9 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const [selected,pick]=useState<string[]>([]);
  const [checks,check]=useState<Record<string,Release|string>>({});
  const mods=Object.entries(model.mods);
+ const [grouped,groupCollections]=useState(localStorage.getItem("modvi.groupCollections")!=="off");
+ const collectionOf=(m:Mod)=>m.official?.manifest?.collection||m.manifest?.collection;
+ const repoOf=(m:Mod)=>collectionOf(m)?.repo||"";
  const scope=JSON.stringify([runner,library]);
  const [refreshId,recheck]=useState(0);
  const [lastCheck,checkedAt]=useState("");
@@ -169,7 +173,9 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  }catch(e){setError(String(e));return false}finally{setBusy(false)}
  }
  useEffect(()=>{void run()},[revision]);
+ if(home&&grouped)visible.sort((a,b)=>repoOf(a[1]).localeCompare(repoOf(b[1])));
  const m=model.mods[detail],id=detail;
+ const origin=m&&collectionOf(m);
  const release=checks[id];
  const docProps={runner,library,id,manifest:m?.manifest};
  function status(key:string,mod:Mod){return model.issues[key]?"Review files":mod.disabled?"Disabled":mod.parked.length?"Partial":mod.next?"Update staged":"Deployed"}
@@ -204,7 +210,8 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {tab==="Dependencies"&&<Dependencies source={m.source} manifest={m.manifest} runner={runner}/>}
  {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}
  {tab==="Overview"&&<><h2>Installation</h2>
- <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd><dt>Location</dt><dd>{runner}{m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
+ {origin&&<aside className="workCard"><h3>{origin.repo}</h3><p>{origin.component.summary}</p><small>Collection {origin.pack_version} · {origin.commit.slice(0,10)}</small><button onClick={()=>openCollection(origin.repo)}>Browse collection</button></aside>}
+ <dl><dt>Profile</dt><dd>{model.profile||"Default"}</dd><dt>Source</dt><dd>{m.source}</dd><dt>Location</dt><dd>{runner}{origin?"":m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</dd><dt>Compatibility</dt><dd>{m.compatibility||"Unknown"}</dd></dl>
  <Documents {...docProps} kind="readme"/>
  {m.next&&<button onClick={()=>setTab("Versions")}>Review staged update</button>}
  {m.fork&&<button onClick={()=>setTab("Personal builds")}><GitFork/> Linked personal build</button>}
@@ -214,7 +221,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {!model.issues[id]&&<p>Managed files match the saved setup. In-game loading is unverified.</p>}
  </>}
  {tab==="Release notes"&&<><h2>Release notes</h2><Documents {...docProps} kind="changes"/>{typeof release==="string"?<p>{release}</p>:release?<><h3>{release.tag_name}</h3><p className="notes">{release.body||"The author did not include release notes."}</p><button onClick={()=>setTab("Versions")}>Review versions <ChevronRight/></button></>:<p>{m.pin?"Automatic checks are paused for this pinned version.":m.next?"An update is staged. Review it in Versions.":m.source.startsWith("https://github.com/")?m.pin?"Version pinned":lastCheck==="Automatic checks off"?"Use Check mods and VISE in Updates.":"Checking GitHub…":"No GitHub release is linked to this build."}</p>}</>}
- {tab==="Files"&&<><Archive key={id} {...docProps} refresh={refresh}/><h2 style={{marginTop:24}}>Managed files · {Object.keys(m.files).length}</h2><p>{runner}{m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{f.replace(/^:plugins\//,"")}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
+ {tab==="Files"&&<><Archive key={id} {...docProps} refresh={refresh}/><h2 style={{marginTop:24}}>Managed files · {Object.keys(m.files).length}</h2><p>{runner}{origin?"":m.manifest?.analysis?.plugin?"\\plugins":"\\mods"}</p>{Object.keys(m.files).map(f=><div className="fileRow" key={f}><FileText/><code>{origin?destination(f):f.replace(/^:plugins\//,"")}{((m.disabled&&m.native)||m.parked.includes(f))&&/^[^/]+\.(dll|asi)$/i.test(f)?".disabled":""}</code><small>{m.disabled&&!m.native?"Library only":model.issues[id]?.some(v=>v.endsWith(" · "+f))?"Review":"Tracked"}</small></div>)}</>}
  {tab==="Settings"&&<><h2>Configuration</h2>
   <div className="actions">{Object.keys(m.files).filter(f=>/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)).map(f=><button key={f} disabled={!!model.issues[id]} onClick={()=>openSettings(id,f)}>Edit {destination(f)}</button>)}</div>
  <label>My compatibility rating for this runner <select value={m.compatibility||"Unknown"} onChange={e=>run("compatibility",id,e.target.value)}>{["Unknown","Working","Incompatible"].map(status=><option key={status}>{status}</option>)}</select></label>
@@ -257,6 +264,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {home&&<>
   <div className="banner"><div className="eyebrow">ACTIVE SETUP</div><h1>{model.profile||"Default"}</h1>
  <div>{mods.length} managed · {mods.filter(([,m])=>!m.disabled).length} deployed · {Object.keys(model.issues).length} need review</div></div>
+ {mods.some(([,m])=>repoOf(m))&&<div className="line"><button aria-pressed={grouped} onClick={()=>{groupCollections(!grouped);localStorage.setItem("modvi.groupCollections",grouped?"off":"on")}}>Group by collection</button></div>}
  <div className="libraryBar"><label><Search/><input type="search" placeholder="Search mods" aria-label="Search mods" value={filter} onChange={e=>find(e.target.value)}/></label>
  <div className="segment">{["All","Favorites","My Forks","Disabled"].map(v=><button key={v} aria-pressed={group===v} onClick={()=>groupBy(v)}>{v}</button>)}</div>
  <div className="segment">{[List,LayoutGrid,Table2].map((Icon,i)=>{const v=["List","Grid","Table"][i];return <button key={v} title={v} aria-label={v} aria-pressed={view===v} onClick={()=>{setView(v);localStorage.setItem("modvi.packageView",v)}}><Icon/></button>})}</div></div>
@@ -293,19 +301,25 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  </aside>}
  {!profiles&&<div className={"shelf "+(home?view:"List")}>
  {home&&view==="Table"&&<div className="tableHeading"><span>Mod</span><span>Version</span><span>Status</span></div>}
- {visible.map(([key,mod])=>{
+ {visible.map(([key,mod],index)=>{
  const result=checks[key],source=mod.source.split(" · "),version=source[1]||"Local";
  const newer=home&&result&&typeof result!=="string"&&result.relation==="newer"&&!mod.pin&&!model.issues[key]&&!mod.next;
  const state=updates?(mod.next?"Staged":typeof result==="string"?"Check failed":result?(mod.official?"Upstream · ":"")+labelFor(result):lastCheck==="Automatic checks off"?"Not checked":"Checking…"):newer?(mod.official?"Upstream update":mod.disabled?"Disabled · Update":"Update available"):status(key,mod);
- return <article className="mini" key={key}>
+ const part=collectionOf(mod);
+ return <Fragment key={key}>
+ {home&&grouped&&part&&(index===0||repoOf(visible[index-1][1])!==part.repo)&&<div className="collectionHead">
+ <div><small className="eyebrow">COLLECTION</small><h3>{part.repo}</h3></div>
+ <small>{mods.filter(([,m])=>repoOf(m)===part.repo).length} installed · {part.total} at import</small>
+ <button onClick={()=>openCollection(part.repo)}>Browse collection <ChevronRight/></button></div>}
+ <article className="mini">
  <button className="openMod" data-mod={key} aria-label={"Open "+mod.name} onClick={()=>openMod(key,updates||newer?"Versions":group==="My Forks"&&home?"Personal builds":"Overview")}>
  {(!home||view!=="Table")&&<Artwork mod={mod} id={runner+key}/>}
- <span className="miniName"><strong title={mod.name}>{mod.name}</strong><small>{changes?model.issues[key].length+" file discrepancies":updates?"Installed · "+version:mod.official?"Personal build":source[0].startsWith("https://github.com/")?source[0].split("/")[3]:"Local package"}</small></span>
+ <span className="miniName"><strong title={mod.name}>{mod.name}</strong><small>{changes?model.issues[key].length+" file discrepancies":updates?"Installed · "+version:mod.official?"Personal build":part?part.repo:source[0].startsWith("https://github.com/")?source[0].split("/")[3]:"Local package"}</small></span>
  {home&&<span className="miniVersion">{version}</span>}
  <span className={"pill "+(state==="Deployed"?"ok":newer||model.issues[key]?"attention":"")}>{state}</span>
  {!home&&<ChevronRight/>}</button>
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
- </article>})}</div>}
+ </article></Fragment>})}</div>}
  {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending managed mod releases for these channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}
  {changes&&<>
  <aside className="workCard"><div className="cardTop"><span className="workIcon"><HardDrive/></span><div><h2>Clean start</h2><p>Remove managed mods and their settings. Frameworks, publisher installations and unknown files stay in place.</p></div><button disabled={!mods.length} onClick={()=>reviewReset("")}>Review removal</button></div>

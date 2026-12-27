@@ -29,7 +29,9 @@ pub fn frameworks(root: &Path) -> Claims {
         };
         for raw in paths.iter().filter_map(Value::as_str) {
             let path = raw.replace('\\', "/").to_lowercase();
-            if !(path.starts_with("mods/") || path.starts_with("plugins/"))
+            if !(path.starts_with("mods/")
+                || path.starts_with("plugins/")
+                || path.starts_with("scripts/"))
                 || path.contains(':')
                 || path.split('/').any(|s| matches!(s, "" | "." | ".."))
             {
