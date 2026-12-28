@@ -51,6 +51,67 @@ fn changed_layout(previous: &vault::Manifest, next: &vault::Manifest) -> bool {
     let b = &next.analysis;
     a.script != b.script || a.plugin != b.plugin || a.directories != b.directories
 }
+fn finish_update(m: &mut Mod, next: Version, quick: bool) {
+    let old = &m.manifest.analysis;
+    let new = &next.manifest.analysis;
+    let declared = |a: &analysis::Analysis| {
+        a.evidence
+            .iter()
+            .filter(|e| e["kind"] == "Required")
+            .filter_map(|e| e["name"].as_str().map(str::to_owned))
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    if quick
+        && !changed_layout(&m.manifest, &next.manifest)
+        && new.installers.is_empty()
+        && !new.external_only
+        && new.requires_vise == old.requires_vise
+        && declared(new) == declared(old)
+        && next.files.keys().eq(m.files.keys())
+    {
+        swap_version(m, next);
+    } else {
+        m.next = Some(next);
+    }
+}
+#[test]
+fn quick_update_preserves_settings_and_stages_changes() {
+    let mut m = Mod::default();
+    m.source = "old".into();
+    m.files.insert("demo.dll".into(), "one".into());
+    m.files.insert("demo.ini".into(), "settings".into());
+    let mut next = Version {
+        manifest: m.manifest.clone(),
+        source: "new".into(),
+        files: m.files.clone(),
+    };
+    next.files.insert("demo.dll".into(), "two".into());
+    next.files.insert("demo.ini".into(), "defaults".into());
+    for reason in ["manual", "installer", "extra", "dependency", "moved"] {
+        let mut candidate = next.clone();
+        match reason {
+            "installer" => candidate
+                .manifest
+                .analysis
+                .installers
+                .push("setup.exe".into()),
+            "extra" => {
+                candidate.files.insert("b.dll".into(), "two".into());
+            }
+            "dependency" => candidate.manifest.analysis.requires_vise = true,
+            "moved" => candidate.manifest.analysis.plugin = true,
+            _ => {}
+        }
+        let mut copy = m.clone();
+        finish_update(&mut copy, candidate, reason != "manual");
+        assert!(copy.next.is_some() && copy.history.is_empty() && copy.files == m.files);
+    }
+    finish_update(&mut m, next, true);
+    assert!(m.next.is_none());
+    assert_eq!(m.files["demo.dll"], "two");
+    assert_eq!(m.files["demo.ini"], "settings");
+    assert_eq!(m.history[0].files["demo.dll"], "one");
+}
 fn swap_version(m: &mut Mod, mut next: Version) {
     for (f, h) in &m.files {
         if config(f) {
@@ -1533,8 +1594,21 @@ fn run_inner(
             m.manifest = next.manifest;
             m.source = next.source;
         }
-        "stage" => {
+        "stage" | "quickUpdate" => {
+            let quick = action == "quickUpdate";
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
+            if m.next.is_some() || m.manifest.collection.is_some() {
+                return Err("Review the staged update or collection first.".into());
+            }
+            if quick
+                && (m.compatibility == "Incompatible"
+                    || arg["source"] != m.source
+                    || !m.parked.is_empty())
+            {
+                return Err(
+                    "Mod state changed or requires review. Refresh and review the update.".into(),
+                );
+            }
             if m.official.is_some() || m.pin || issues.contains_key(id) {
                 return Err("Resolve edits and unpin first.".into());
             }
@@ -1550,6 +1624,9 @@ fn run_inner(
                 .trim_end_matches(".git");
             let current = m.source.split(" · ").nth(1).unwrap_or_default();
             let tag = arg["tag"].as_str().ok_or("Missing tag")?;
+            if quick && crate::github::relation(current, tag) != "newer" {
+                return Err("Verify the version order manually.".into());
+            }
             if matches!(crate::github::relation(current, tag), "current" | "older") {
                 return Err("Select a newer release. Use version history for rollback.".into());
             }
@@ -1558,6 +1635,7 @@ fn run_inner(
                 arg["tag"].as_str().ok_or("Missing tag")?,
                 arg["asset"].as_u64().ok_or("Missing asset")?,
                 m.beta,
+                quick,
             )?;
             let original = data;
             let (mut manifest, mut data) = vault::plan(
@@ -1580,11 +1658,15 @@ fn run_inner(
             for (f, b) in data {
                 files.insert(f, store(&db, &b)?);
             }
-            m.next = Some(Version {
-                manifest,
-                source,
-                files,
-            });
+            finish_update(
+                m,
+                Version {
+                    manifest,
+                    source,
+                    files,
+                },
+                quick,
+            );
         }
         "upgrade" => {
             let ids = arg.as_array().ok_or("Select updates")?;
@@ -1790,6 +1872,55 @@ pub async fn manage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "Downloads two user-selected GitHub release ZIPs to a temporary ASI runner, never loads them"]
+    fn quick_asi_release_roundtrip() {
+        let (r, l) = setup();
+        let env = |key: &str| std::env::var(key).unwrap();
+        let repo = env("MODVI_TEST_REPO");
+        let (source, files) = crate::github::release_files(
+            &repo,
+            &env("MODVI_OLD_TAG"),
+            env("MODVI_OLD_ID").parse().unwrap(),
+            false,
+            true,
+        )
+        .unwrap();
+        let pending = Pending::default();
+        let p = prepare_with_loader(
+            &pending,
+            r.path().into(),
+            l.path().into(),
+            source.clone(),
+            files,
+            "",
+            "",
+            &[],
+            &[],
+            "plugins",
+        )
+        .unwrap();
+        assert_eq!(p.receipt.files.len(), 1);
+        let key = &p.receipt.files[0];
+        assert!(key.starts_with(":plugins/"));
+        apply(pending.0.lock().unwrap().take().unwrap()).unwrap();
+        let op = |action: &str, id: &str, arg| run(r.path(), l.path(), action, id, arg).unwrap();
+        let list = op("list", "", Value::Null);
+        let id = list["mods"].as_object().unwrap().keys().next().unwrap();
+        let updated = op(
+            "quickUpdate",
+            id,
+            json!({"source":source,"asset":env("MODVI_NEW_ID").parse::<u64>().unwrap(),"tag":env("MODVI_NEW_TAG")}),
+        );
+        let row = &updated["mods"][id];
+        assert!(row["next"].is_null(), "staged for review");
+        assert_eq!(row["history"][0]["source"], source);
+        let hash = || digest(&read(r.path(), key).unwrap().unwrap());
+        assert_ne!(hash(), p.receipt.hashes[0]);
+        assert_eq!(row["files"][key], hash());
+        op("rollback", id, json!(0));
+        assert_eq!(hash(), p.receipt.hashes[0]);
+    }
     #[test]
     fn asi_switch_is_reversible_and_rejects_conflicts() {
         let (r, l) = setup();

@@ -121,8 +121,12 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const ready=mods.filter(([id,m])=>{
    const r=checks[id];
    const before=m.manifest?.analysis,after=m.next?.manifest?.analysis;
+   const requirements=(a:Manifest["analysis"])=>JSON.stringify([...new Set(a?.evidence?.filter(e=>e.kind==="Required").map(e=>e.name))].sort());
+   if(requirements(before)!==requirements(after))return false;
    if(before?.script!==after?.script||before?.plugin!==after?.plugin||String(before?.directories||[])!==String(after?.directories||[]))return false;
-   return m.next&&!m.pin&&!m.official&&!model.issues[id]&&m.compatibility!=="Incompatible"&&
+   return m.next&&!m.pin&&!m.official&&
+     !after?.installers?.length&&before?.requires_vise===after?.requires_vise&&
+     Object.keys(m.files).length===Object.keys(m.next.files).length&&Object.keys(m.files).every(f=>f in m.next!.files)&&!model.issues[id]&&m.compatibility!=="Incompatible"&&
      !!r&&typeof r!=="string"&&r.relation==="newer"&&r.tag_name===m.next.source.split(" · ")[1]&&
      r.assets.some(a=>a.name===m.next?.source.split(" · ")[2]);
  }).map(([id])=>id);
@@ -203,6 +207,36 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  const asi=standaloneAsi(m?.manifest);
  const release=checks[id];
  const docProps={runner,library,id,manifest:m?.manifest};
+ function eligibleQuick(key:string,mod:Mod,r:Release){
+   return r.relation==="newer"&&r.assets.length===1&&!!r.assets[0].digest?.startsWith("sha256:")&&
+     !mod.next&&!mod.pin&&!mod.official&&!mod.parked.length&&!model.issues[key]&&
+     mod.compatibility!=="Incompatible"&&!collectionOf(mod);
+ }
+ async function updateOne(key:string,r:Release,asset:Release["assets"][number],quick:boolean){
+   const mod=model.mods[key];
+   if(busy||!mod||quick&&!eligibleQuick(key,mod,r))return;
+   setBusy(true);setError("");notify("");
+   try{
+     if(quick&&!await invoke<boolean>("approve",{question:"Update "+mod.name+" to "+r.tag_name+" using "+asset.name+"? Close the game and launcher first. This replaces mod code and keeps tracked settings. Changes to the file list require review."}))return;
+     notify(quick?"Downloading and verifying "+asset.name+"…":"Preparing preview for "+asset.name+"…");
+     const result=await invoke<Model>("manage",{runner,library,id:key,action:quick?"quickUpdate":"stage",arg:{source:mod.source,asset:asset.id,tag:r.tag_name}});
+     setQueue(q=>q.filter(job=>job.id!==key));
+     setModel(result);
+     if(result.mods[key]?.next){
+       openMod(key,"Versions");
+       notify(quick?"The package changed. Review the staged version before applying it.":"Preview ready. Your installed files are unchanged.");
+     }else notify(mod.name+" updated to "+r.tag_name+".");
+     await refresh();
+   }catch(e){notify("");setError(String(e))}
+   finally{setBusy(false)}
+ }
+ function releaseButtons(key:string,mod:Mod,r:Release,asset:Release["assets"][number]){
+   const quick=eligibleQuick(key,mod,r);
+   return <div className="releaseActions">
+     {quick&&<button className="primary" onClick={()=>updateOne(key,r,asset,true)}>Update now</button>}
+     <button className={quick?"":"primary"} disabled={mod.pin||!!model.issues[key]} onClick={()=>updateOne(key,r,asset,false)}>Review first</button>
+   </div>
+ }
  function status(key:string,mod:Mod){return model.issues[key]?"Review files":mod.disabled?"Disabled":mod.parked.length?"Partial":mod.next?"Update staged":"Deployed"}
  function toggle(id:string,m:Mod){return ( <button disabled={!!model.issues[id]} onClick={()=>run("toggle",id,null,(m.disabled?"Enable ":"Disable ")+m.name+"? "+(model.original&&Object.keys(m.files).some(f=>/^[^/]+\.(dll|asi)$/i.test(f))?"Use VODKA’s .disabled filenames and keep companion files.":"Use file management. Disabled files are stored in your library and removed from the runner.")+" Compatibility: "+(m.compatibility||"Unknown"))}>{m.disabled?"Enable":"Disable"}</button>)}
  function favoriteButton(id:string){
@@ -272,13 +306,16 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
   {checks[id]&&(()=>{const r=checks[id];if(typeof r==="string")return <p>{r}</p>;
  if(m.next)return null;if(r.relation==="current"||r.relation==="older")return <small>{labelFor(r)} · {r.tag_name}</small>;
  return <details open><summary>Upstream release · {r.tag_name}</summary>
- {r.relation==="review"&&<p className="warn">Version order unknown. Compare the installed tag and release notes before queueing.</p>}
+ {r.relation==="review"&&<p className="warn">Version order unknown. Compare the installed tag and release notes before downloading.</p>}
  {!r.assets.length&&<p>No ZIP within the 256 MiB limit. Review the author’s installation instructions.</p>}
- {m.compatibility==="Incompatible"&&<p className="warn">Marked incompatible with this runner. Excluded from batch updates.</p>}<button onClick={()=>setTab("Release notes")}>Read release notes</button>{m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><button key={a.id} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Queue {a.name}</button>)}</details>})()}
+ {m.compatibility==="Incompatible"&&<p className="warn">Marked incompatible with this runner. Excluded from batch updates.</p>}<button onClick={()=>setTab("Release notes")}>Read release notes</button>
+ {m.official?<p>Restore original to update from upstream.</p>:r.assets.map(a=><div className="versionAsset" key={a.id}>
+ <span>{a.name}</span>{releaseButtons(id,m,r,a)}
+ <button className="queueOption" disabled={m.pin||!!model.issues[id]} onClick={()=>{setQueue(q=>[...q.filter(j=>j.id!==id),{id,asset:a.id,tag:r.tag_name,name:a.name}]);notify("Added to download queue")}}>Add to queue</button></div>)}</details>})()}
  {m.next?.manifest?.folder&&<><Dependencies source={m.next.source} manifest={m.next.manifest} runner={runner}/><Deployment manifest={m.next.manifest}/></>}
  {m.next&&<><details open><summary>Staged · {m.next.source}</summary>
  {Array.from(new Set([...Object.keys(m.files),...Object.keys(m.next.files)])).map(f=><code key={f}>{!m.files[f]?"+ ":/\.(ini|cfg|json|toml|yaml|yml|xml)$/i.test(f)?"Keep ":!m.next!.files[f]?"Remove ":m.files[f]===m.next!.files[f]?"Same ":"Replace "}{destination(f)}</code>)}</details>
- <div className="actions"><button disabled={m.pin} onClick={()=>run("upgrade",id,[id],(m.compatibility==="Incompatible"?"Marked incompatible. ":"")+"Apply "+m.next?.source+" and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}
+ <div className="actions"><button className="primary" disabled={m.pin} onClick={()=>run("upgrade",id,[id],(m.compatibility==="Incompatible"?"Marked incompatible. ":"")+"Apply "+m.next?.source+" and keep current settings?")}>Apply update</button><button onClick={()=>run("cancel",id)}>Discard</button></div></>}
  <h4>Rollback history</h4>
   {!m.official&&m.history.map((v,i)=><button key={i} disabled={m.pin} onClick={()=>run("rollback",id,i,"Return to "+v.source+"?")}>Restore {v.source}{!v.manifest?.folder?" · legacy layout":""}</button>)}
  {!m.history.length&&<small>No older official versions saved.</small>}
@@ -309,7 +346,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
   {updates&&<>
  <Frameworks runner={runner} updates refreshId={refreshId}/>
  <div className="line"><h2>Mods</h2><button disabled={busy} onClick={()=>recheck(n=>n+1)}><RefreshCw/> Check mods and VISE</button></div>
- <p>{lastCheck&&lastCheck+" · "}Review a ZIP before applying changes. Pinned mods are skipped. Personal builds are protected.</p>
+ <p>{lastCheck&&lastCheck+" · "}Update now verifies the download and keeps your settings. Review first lets you compare files before applying.</p>
  </>}
   {(updates||(home&&group==="All"))&&<ExternalSetups library={library} runner={runner} revision={revision} updates={updates} filter={updates?"":filter} refreshId={refreshId}/>}
   {updates&&ready.length>1&&<button className="primary" onClick={()=>run("upgrade","",ready,"Apply staged updates for "+ready.map(k=>model.mods[k].name).join(", ")+"?")}>Apply eligible staged updates ({ready.length})</button>}
@@ -353,6 +390,13 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  {home&&<span className="miniVersion">{version}</span>}
  <span className={"pill "+(state==="Deployed"?"ok":newer||catalogChange||model.issues[key]?"attention":"")}>{state}</span>
  {!home&&<ChevronRight/>}</button>
+ {updates&&!part&&!mod.official&&<div className="rowUpdate">
+ {mod.next?<>
+ {ready.includes(key)&&<button className="primary" onClick={()=>run("upgrade",key,[key],"Apply the staged update for "+mod.name+" and keep current settings?")}>Apply update</button>}
+ <button onClick={()=>openMod(key,"Versions")}>Review staged</button></>:
+ result&&typeof result!=="string"&&result.relation==="newer"&&result.assets.length===1&&!model.issues[key]?releaseButtons(key,mod,result,result.assets[0]):
+ <button onClick={()=>openMod(key,"Versions")}>Review options</button>}
+ </div>}
  {home&&<div className="miniActions">{favoriteButton(key)}{toggle(key,mod)}</div>}
  </article></Fragment>})}</div>}
  {!visible.length&&!busy&&!profiles&&<aside className={changes?"cleanState":""}>{changes?<><CheckCircle2/>No managed file changes to review.</>:updates?"No pending managed mod releases for these channels.":filter?"No mods match this search.":group==="My Forks"?"Open a mod and select Personal builds to link your first build.":group!=="All"?"No mods in this filter.":"Choose Add mod to import a package. Track existing files in Changes."}</aside>}

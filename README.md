@@ -4,7 +4,7 @@
 
 ModVI manages GTA VI mods, profiles and personal builds on Windows. Review and apply packages in ModVI, then close it and play through the original VODKA launcher.
 
-## Windows preview · 0.9.28
+## Windows preview · 0.9.29
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
@@ -25,7 +25,7 @@ Preview artifacts are unsigned. SHA256SUMS.txt lets you compare downloads agains
 
 Opening the managed library checks GitHub metadata for unpinned GitHub mods. Successful results are cached for an hour, with daily checks while the package view stays open. In Updates, **Check mods and VISE** refreshes both. Stable uses the author’s latest stable release. Include prereleases compares the first page of GitHub releases. Version ordering supports v prefixes, major.minor and semantic versions. Unfamiliar tags need manual comparison.
 
-Queue a ZIP, download for review, inspect the staged files and approve installation separately. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
+Use [Update now or Review first](GUIDE.md#update-a-mod-or-framework). The optional queue groups downloads. Open the sidebar version for ModVI checks and the VISE card for framework release notes. Batch apply skips personal builds, pins, changed files, incompatible ratings and releases without a current matching newer tag and asset name. A matching tag does not prove gameplay compatibility.
 
 VISE has separate actions. Compare with latest downloads a bundle after approval to compare core files. Missing files, a disabled proxy or an unknown version need review. The detected ASI list is a hint. Check each plugin’s requirements.
 

@@ -313,13 +313,23 @@ fn update_policy() {
     assert!(!supported(&a));
 }
 
-pub fn release_files(repo: &str, tag: &str, id: u64, beta: bool) -> Result<(String, Payload)> {
+pub fn release_files(
+    repo: &str,
+    tag: &str,
+    id: u64,
+    beta: bool,
+    quick: bool,
+) -> Result<(String, Payload)> {
     let release = lookup(&client()?, &format!("{repo}/releases/tag/{tag}"))?;
     let a = release
         .assets
         .iter()
         .find(|a| a.id == id && release.tag_name == tag && eligible(&release, beta) && supported(a))
         .ok_or("Release changed")?;
+    if quick && (release.assets.iter().filter(|a| supported(a)).count() != 1 || a.digest.is_none())
+    {
+        return Err("This release needs manual review. Select Review first.".into());
+    }
     Ok((format!("{repo} · {tag} · {}", a.name), download(a)?))
 }
 #[cfg(test)]

@@ -5,6 +5,53 @@ use std::{fs, io::Write, path::Path};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
+fn run_setup(folder: &Path, destination: &str, uninstall: bool) -> Result<std::process::Output> {
+    // cmd.exe interprets forward slashes in its own executable path as switches.
+    let shell = PathBuf::from(std::env::var_os("WINDIR").ok_or("No Windows directory")?)
+        .join("System32")
+        .join("cmd.exe");
+    let mut command = std::process::Command::new(shell);
+    command.current_dir(folder).args([
+        "/d",
+        "/v:off",
+        "/c",
+        "Install-VISE.cmd",
+        if uninstall { "/uninstall" } else { "/install" },
+        destination,
+    ]);
+    if !uninstall {
+        command.arg("--no-trainer");
+    }
+    command
+        .output()
+        .map_err(|e| format!("Cannot start VISE setup in {}: {e}", folder.display()))
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn setup_passes_windows_arguments() {
+    let temp = tempfile::tempdir().unwrap();
+    let folder = temp.path().join("Mock setup");
+    fs::create_dir(&folder).unwrap();
+    fs::write(
+        folder.join("Install-VISE.cmd"),
+        b"@echo off\r\necho [%~1][%~2][%~3]\r\n",
+    )
+    .unwrap();
+    for path in [r"C:\Runner", r"C:\My Games\VODKA"] {
+        for removal in [false, true] {
+            let output = run_setup(&folder, path, removal).unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let expected = if removal {
+                format!("[/uninstall][{path}][]")
+            } else {
+                format!("[/install][{path}][--no-trainer]")
+            };
+            assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), expected);
+        }
+    }
+}
+
 fn read_json(file: &Path) -> Value {
     fs::File::open(file)
         .ok()
@@ -178,9 +225,7 @@ pub async fn install_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
  let folder=reusable(&parent,&sha,files)?;
  let _manage=crate::install::manage::LOCK.try_lock().map_err(|_|"A mod operation is running. Retry after it finishes.")?;
  if current(&runner,tag)?{return Ok(format!("{source} · Already installed."))}
- let shell=PathBuf::from(std::env::var_os("WINDIR").ok_or("No Windows directory")?).join("System32/cmd.exe");
- let output=std::process::Command::new(shell).current_dir(&folder)
- .args(["/d","/v:off","/c","Install-VISE.cmd","/install",dest,"--no-trainer"]).output().map_err(err)?;
+ let output=run_setup(&folder,dest,false)?;
  let message=format!("{}\n{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));
  let code=output.status.code().unwrap_or(-1);
  let log=parent.join(format!("vise-result-{:x}.log",Sha256::digest(normalized.as_bytes())));
@@ -191,7 +236,7 @@ pub async fn install_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
  return Ok(format!("{source} · Core files verified. Setup retained at {}",folder.display()))
  }
  let tail=message.lines().rev().filter(|l|!l.trim().is_empty()).take(8).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
- Err(format!("{source} · Setup not verified (exit {code}). {}\n{tail}\n{}",if code==3{"Close the runner and game before retrying."}else{"Review files before retrying."},if saved{format!("Installer log: {}",log.display())}else{"Could not save installer log.".into()}))
+ Err(format!("{source} · Setup not verified (exit {code}). {}\n{tail}\n{}",if code==3{"Close the runner and game before retrying."}else if message.contains("volume label syntax"){ "Windows rejected the command path. Check the runner folder and installer log." }else{"Recheck the runner and review the installer log before retrying."},if saved{format!("Installer log: {}",log.display())}else{"Could not save installer log.".into()}))
  }).await.map_err(err)?
 }
 
@@ -238,9 +283,7 @@ pub async fn uninstall_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
         if !exact(&folder,&files){return Err("Installer changed. Review again.".into())}
         let normalized=runner.canonicalize().map_err(err)?.to_string_lossy().to_lowercase();
         let receipt=parent.join(format!("installed-{:x}.json",Sha256::digest(format!("{normalized}|{tag}").as_bytes())));
-        let shell=PathBuf::from(std::env::var_os("WINDIR").ok_or("No Windows directory")?).join("System32/cmd.exe");
-        let output=std::process::Command::new(shell).current_dir(&folder)
-          .args(["/d","/v:off","/c","Install-VISE.cmd","/uninstall",&dest]).output().map_err(err)?;
+        let output=run_setup(&folder,&dest,true)?;
         if !output.status.success()||runner.join("vise_core.dll").try_exists().map_err(err)?||runner.join(".vise-install-manifest.json").try_exists().map_err(err)?{
             return Err(format!("VISE removal unconfirmed (exit {:?}). Close VODKA and review remaining files in Inventory.",output.status.code()))
         }

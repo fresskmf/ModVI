@@ -8,6 +8,7 @@ type Status={installed:string;verified:boolean;fingerprint:string;missing:string
 export default function Frameworks({runner,compact,manage,updates,refreshInventory,refreshId=0}:{refreshInventory?:()=>Promise<void>;updates?:boolean;refreshId?:number;runner:string;compact?:boolean;manage?:()=>void}){
  const [status,set]=useState<Status>(),[working,busy]=useState(false),[report,show]=useState(""),[error,fail]=useState("");
  const [expanded,expand]=useState(false);
+ const [notes,setNotes]=useState<{tag:string;body:string}>();
  const [latest,version]=useState(""),[available,offer]=useState(false);
  const [rechecked,stamp]=useState("");
  const [attempt,retry]=useState(0);
@@ -19,7 +20,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
  stamp("Checked "+new Date().toLocaleTimeString()+" · "+(changed?"Status changed":"No change")+" · "+(data.total-data.missing.length)+" of "+data.total+" core files detected");
  set(data)
  }
- useEffect(()=>{let live=true;set(undefined);fail("");version("");
+ useEffect(()=>{let live=true;set(undefined);fail("");version("");setNotes(undefined);offer(false);
  invoke<Status>("framework_status",{runner}).then(v=>{if(live)set(v)}).catch(e=>{if(live)fail(String(e))});
  return()=>{live=false}},[runner,refreshId])
  useEffect(()=>{
@@ -30,6 +31,7 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
    checkRelease("https://github.com/letilav0/VISE",verifiedVersion||"",false,!!(refreshId||attempt))
      .then(r=>{
        if(!live)return;
+       setNotes({tag:r.tag_name,body:r.body?.trim()||"The publisher did not include notes for this release."});
        const bundle=r.assets.filter(a=>/^VISE-Runner-Bundle-[\w.-]+-windows-x64\.zip$/.test(a.name));
        publish(runner,"framework",verifiedVersion&&bundle.length===1&&r.relation==="newer"?[{id:r.tag_name,page:"Frameworks",title:"VISE "+r.tag_name+" available"}]:[]);
        offer(bundle.length===1&&r.relation==="newer");
@@ -90,6 +92,9 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
    {status&&<p>{status.missing.length?"Missing files · "+status.missing.join(", "):"All expected core files are present."}</p>}
    <small>The official installer manages the runner’s proxy and settings. Other mods may also depend on VISE.</small>
   </div>}
+  {notes&&<details key={notes.tag} className="frameworkNotes"><summary>Release notes · VISE {notes.tag}</summary>
+   <article tabIndex={0}>{notes.body.split(/\r?\n/).map((line,i)=>/^#{1,6} /.test(line)?<h3 key={i}>{line.replace(/^#+ /,"")}</h3>:<div key={i}>{line||" "}</div>)}</article>
+  </details>}
   <div className="frameworkActions">
    <button disabled={working} onClick={()=>action("verify")}><GitCompare/>Compare with latest</button>
    <button disabled={working} onClick={()=>action("download")}><Download/>Save bundle</button>

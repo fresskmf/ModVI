@@ -5,7 +5,7 @@ export type Release = {
   tag_name:string;
   body:string|null;
   relation:"newer"|"older"|"current"|"review";
-  assets:{name:string;id:number}[];
+  assets:{name:string;id:number;digest?:string|null}[];
 };
 
 const cache = new Map<string,{until:number;value:Promise<Release>}>();

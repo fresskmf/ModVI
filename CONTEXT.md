@@ -1,6 +1,6 @@
 # How ModVI works
 
-Reviewed against the ModVI 0.9.28 preview source. Check the release history for later changes.
+Reviewed against the ModVI 0.9.29 preview source. Check the release history for later changes.
 
 ## Why the app exists
 
@@ -46,7 +46,7 @@ Use **Settings → Backup and recovery** to create and verify a library snapshot
 |---|---|
 | Which mod owns this file? | Inventory shows scanned paths and known owners. Use the folder icon to inspect the location. Untracked means ownership is unresolved. |
 | What did I install? | Library groups files by package. Open a mod for dependencies, versions, settings, files and release notes. |
-| Can I try a newer version? | Updates checks eligible GitHub releases. Review the asset and staged changes before applying. For local builds, import the new package and confirm a matching update. Pin a known working version or roll back from retained history. |
+| Can I try a newer version? | Updates checks eligible GitHub releases. Update now handles a single checksummed ZIP after confirmation. Review first stages it for comparison. The optional queue groups downloads. For local builds, import the new package and confirm a matching update. Pin a known working version or roll back from retained history. |
 | Can I maintain a mod myself? | Build it in your development tools and link its packaged output under Personal builds. Switch between official and personal builds. ModVI does not merge upstream code or compile a fork. |
 | Did the launcher or another tool change something? | Rescan in Changes. Compare the edit before adopting or restoring it. Review recovery records before retrying a failed operation. |
 | How do I return to a baseline? | Profiles capture managed versions, settings and enabled states. Vanilla disables managed mods. External plugins and frameworks may remain active. |
@@ -56,7 +56,7 @@ On original VODKA, eligible top-level native binaries use the launcher’s disab
 ## Design decisions to preserve
 
 - Keep the original VODKA workflow usable without ModVI running. Keystone tools and other runner migrations remain experimental. Check each runner independently.
-- Automate inspection and update discovery. Keep deployment, app updates, publisher setup and destructive cleanup under user control. A mod update and a ModVI application update are separate operations.
+- Automate inspection and update discovery. Keep deployment, app updates, publisher setup and destructive cleanup under user control. Select the sidebar version to check ModVI itself. VISE uses the publisher’s installer and has its own release notes and confirmation.
 - Prefer package metadata and reusable rules over mod-specific branches. Preserve user edits and show conflicts. Never infer that an unknown file is disposable.
 - Keep release signing local. A draft is for review. The public updater uses a published release and verifies its signature.
 

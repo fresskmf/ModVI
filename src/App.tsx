@@ -33,6 +33,7 @@ function pref(key:string){return localStorage.getItem("modvi."+key)??localStorag
 function save(key:string,value:string){localStorage.setItem("modvi."+key,value)}
 export default function App(){
  const appUpdates=useAppUpdates();
+ const [showUpdater,openUpdater]=useState(false);
  useEffect(()=>{document.body.classList.toggle("still",pref("motion")==="off")},[]);
  const [runner,setRunner]=useState(pref("runner")), [library,setLibrary]=useState(pref("library"));
  const [entries,setEntries]=useState<Entry[]>([]), [error,setError]=useState(""), [busy,setBusy]=useState(false);
@@ -137,13 +138,16 @@ export default function App(){
    <nav><div className="logo"><img src="/mark.svg" alt="ModVI"/><strong>Mod<span>VI</span></strong></div>
    <button title="Toggle sidebar" aria-label="Toggle sidebar" onClick={()=>{save("compact",String(!compact));setCompact(!compact)}}><PanelLeft/><span>Collapse</span></button>
    {nav("Library",<Library/>)}{nav("Updates",<Download/>)}{nav("Changes",<History/>)}{nav("Profiles",<Layers/>)}{nav("Frameworks",<Puzzle/>)}<div className="push"/>{nav("Inventory",<Box/>)}
-   {nav("Help",<BookOpen/>)}{nav("Settings",<Settings/>)}<small>{metadata.version.replace("+",".")}</small></nav>
+   {nav("Help",<BookOpen/>)}{nav("Settings",<Settings/>)}<button className="appVersion" title="ModVI updates" aria-label="ModVI updates" onClick={()=>openUpdater(true)}><Download/><span>v{metadata.version.replace("+",".")}</span>{appUpdates.pending&&<i className="updateDot"/>}</button></nav>
+   {showUpdater&&<dialog className="appUpdateDialog" aria-label="ModVI updates" role="dialog" ref={el=>{if(el&&!el.open)el.showModal()}} onClose={()=>openUpdater(false)}>
+    <div className="line"><h2>Application updates</h2><button aria-label="Close updates" onClick={()=>openUpdater(false)}><X/></button></div>{appUpdates.panel}
+   </dialog>}
    <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
 
    {inbox.button}<button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
    {adding&&<AddMod repo={setupRepo} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop(undefined);setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Updates"&&appUpdates.panel} {page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
+   {page==="Updates"&&appUpdates.available&&!showUpdater&&appUpdates.panel} {page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>
    {runner?<Frameworks runner={runner} refreshInventory={refresh}/>:<aside className="frameworkCard"><div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>

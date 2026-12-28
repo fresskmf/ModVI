@@ -98,7 +98,20 @@ To play, close ModVI and use the original VODKA launcher. Check Native mods for 
 
 Open the bell to review outstanding releases, file conflicts and recovery. Notices reflect the most recent checks for this setup. Selecting a notice opens its review page. Marking it read changes no files.
 
-Use Updates → Check now for ModVI or Check mods and VISE for packages. Review release notes and staged files before approving changes. Pinned and personal builds are protected. Publisher updates require a new installer review. App updates verify the downloaded setup before asking to install.
+## Update a mod or framework
+
+In Updates, choose **Check mods and VISE** to refresh. Read the version and choose the workflow you want.
+
+- **Update now** asks once, downloads the single eligible GitHub ZIP, verifies its published checksum and applies a compatible update. Close the game and launcher before confirming. ModVI preserves tracked settings and saves the previous version for rollback.
+- **Review first** downloads the package into a preview. Check files, release notes and requirements in Versions. Choose Apply update or Discard. If there are multiple assets or the version order is unclear, open Review options and choose the correct ZIP manually.
+- **Add to queue** in Versions is optional. It collects several packages for a batch download. Use Download for review only when you have built a queue.
+- **Release notes** on the VISE card shows the publisher’s latest checked release. Use Update VISE for the separate publisher setup. Back up the runner first. A verified cached bundle can be reused. Recheck the installed version after setup.
+
+Quick updates pause for review or stop if destinations, required dependencies detected in the package or installation methods change. Pinned builds, personal builds, local edits and unsupported assets need attention separately. Publisher installers and collection components retain their dedicated workflows.
+
+## Update ModVI
+
+Select the version at the bottom of the sidebar, or its download icon when collapsed. Choose Check now. A newer release also appears on Updates. Review the release notes, approve the download and confirm setup after signature verification. Automatic checks do not authorize installation.
 
 ## Backups, changes and recovery
 

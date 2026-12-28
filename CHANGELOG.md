@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.29 — Quick updates and VISE setup repair
+
+- Fix the Windows command path used for VISE installation, updates and removal. Review the publisher’s release notes on the VISE card.
+- Choose Update now for eligible single-ZIP updates or Review first for a file comparison. The download queue is optional.
+- Open ModVI update controls from the sidebar version. The Updates page shows the app card only when a new version is available.
+- Back up the runner before using publisher setup. Close the launcher and game before applying updates.
+
 ## 0.9.28 — Bundled installers and deep archive paths
 
 - Inspect packages with deeper directory trees while keeping the existing limits for runner files.
