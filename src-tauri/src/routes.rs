@@ -249,7 +249,27 @@ fn infer(files: &Payload, routes: &mut Routes) -> Result<bool> {
         .iter()
         .any(|p| p.split('/').any(|s| s.eq_ignore_ascii_case("mods")));
     let roots = entries.iter().filter(|p| !p.contains('/')).count();
-    let hints = suggested_dirs(files)?;
+    let hints = match suggested_dirs(files) {
+        Ok(dirs) => dirs,
+        // A loose ASI has a review-time chooser. Do not reject that preview
+        // when two instruction files disagree, or override an explicit root.
+        Err(_)
+            if entries.len() == 1
+                && entries[0].to_ascii_lowercase().ends_with(".asi")
+                && (mods
+                    || explicit(entries[0])
+                    || files.iter().all(|(p, _)| {
+                        p == entries[0]
+                            || vault::archived(p)
+                            || (manage::config(p)
+                                && p.rsplit_once('.').map(|x| x.0)
+                                    == entries[0].rsplit_once('.').map(|x| x.0))
+                    })) =>
+        {
+            BTreeMap::new()
+        }
+        Err(e) => return Err(e),
+    };
     let guided = entries
         .iter()
         .any(|p| !p.contains('/') && hints.contains_key(&p.to_ascii_lowercase()));

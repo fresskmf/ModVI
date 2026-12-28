@@ -36,6 +36,7 @@ struct Recipe {
 pub struct Analysis {
     pub method: String,
     pub loader: String,
+    pub loose_asi: String,
     pub documents: Vec<String>,
     pub evidence: Vec<serde_json::Value>,
     pub directories: Vec<String>,

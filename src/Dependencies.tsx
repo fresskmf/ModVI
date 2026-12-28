@@ -1,4 +1,5 @@
-import {useEffect,useState} from "react";
+import {asiAdvice,viseVersions} from "./asiAdvice";
+import {useEffect,useState,useRef} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {RefreshCw} from "lucide-react";
 import type {Manifest} from "./Manifest";
@@ -29,7 +30,8 @@ export default function Dependencies({source,manifest,runner,chooseLoader,refres
  },[link,tag,runner,attempt,remote,refreshId]);
  const layout=manifest?.analysis;
  const bundled=layout?.documents||[];
- const items:Evidence[]=[...layout?.evidence||[],...docs.evidence];
+ const evidenceLines=[...layout?.evidence||[],...docs.evidence];
+ const items:Evidence[]=evidenceLines.filter(e=>e.kind!=="Destination"&&e.kind!=="Version");
  const require=(name:string,origin:string,line:string)=>{
    if(!items.some(e=>e.name===name&&e.kind==="Required"))items.unshift({name,kind:"Required",origin,line});
  };
@@ -41,10 +43,18 @@ export default function Dependencies({source,manifest,runner,chooseLoader,refres
  }
  const alternatives=items.filter(e=>e.kind==="Alternative");
  const required=(name:string)=>items.some(e=>e.name===name&&e.kind==="Required");
- const conflict=items.some(e=>["VISE","ViceHook"].includes(e.name)&&e.kind==="Not required")||required("VISE")&&required("ViceHook");
+ const {target,citations,conflict}=asiAdvice(layout?.loose_asi||"",evidenceLines);
+ const tried=useRef<Manifest|undefined>(undefined);
+ const ready=!remote||docs!==empty;
+ useEffect(()=>{
+   if(!ready||loading||!chooseLoader||!target||layout?.loader||tried.current===manifest)return;
+   tried.current=manifest;
+   chooseLoader(target);
+ },[ready,loading,chooseLoader,target,layout?.loader,manifest]);
+ const versions=viseVersions(evidenceLines,status?.verified?status.installed:undefined);
  const viseReady=status?.verified&&!status.off&&!status.missing.length;
- let recommendation="";
- if(!loading&&!conflict){
+ let recommendation=target;
+ if(!target&&!loading&&!conflict){
    if(viseReady&&(required("VISE")||alternatives.length&&!required("ViceHook")))recommendation="plugins";
    else if(status?.vice&&!status.verified&&!status.installed&&(required("ViceHook")||alternatives.length&&!required("VISE")))recommendation="mods";
  }
@@ -71,9 +81,12 @@ export default function Dependencies({source,manifest,runner,chooseLoader,refres
     <strong>{alternatives.length&&!conflict?"ASI loader · Choose one":"ASI destination"}</strong>
     {alternatives.filter((e,i)=>alternatives.findIndex(a=>a.origin===e.origin)===i).map((e,i)=><details key={i}><summary>{e.origin} · Loader instructions</summary><p>{e.line}</p></details>)}
     {chooser&&<>
-      <p>{conflict?"Conflicting instructions. Review the source before choosing.":recommendation?"Suggested from the author’s instructions and runner files.":"Check the author’s instructions before choosing a folder."}</p>
+      {citations.map((e,i)=><details key={i}><summary>{e.origin} · Destination instructions</summary><p>{e.line}</p></details>)}
+      {manifest&&Object.values(manifest.items).filter(i=>i.destination).length>1&&<small>The ASI and matching settings move together.</small>}
+      <p>{conflict?"Conflicting instructions. Review the source before choosing.":target?citations.length?"Folder specified in the installation instructions.":"Suggested from the required loader.":recommendation?"Suggested from the author’s instructions and runner files.":"Check the author’s instructions before choosing a folder."}</p>
       <div className="loaderOptions">{["plugins","mods"].map(dir=><button key={dir} aria-pressed={layout?.loader===dir} onClick={()=>chooseLoader?.(dir)}>
        <strong>{dir==="plugins"?"VISE":"ViceHook / native"}</strong><small>{dir}/ {recommendation===dir?"· Recommended":""}</small></button>)}</div>
+      {layout?.loader&&target&&layout.loader!==target&&<p className="warn">Override active · Instructions suggest {target}/.</p>}
       <small>VISE can bundle ViceHook.dll. Its presence alone does not confirm a separate loader.</small>
     </>}
    </div>}
@@ -85,7 +98,7 @@ export default function Dependencies({source,manifest,runner,chooseLoader,refres
      const local=installed(name);
      return <div className="dependencyRow" key={name}>
        <div className="line"><strong>{name}</strong><span>{decision}</span></div>
-       <small className={/missing|disabled/i.test(local)?"warn":""}>Runner · {local}</small>
+       <small className={/missing|disabled/i.test(local)?"warn":""}>Runner · {local}</small>{name==="VISE"&&versions&&<p className={versions.includes("Below")?"warn":""}>{versions}</p>}
        {declared&&kinds.size>1&&<p className="warn">Instructions disagree with the declaration. Review before installing.</p>}
        {evidence.length>0&&<details><summary>Evidence · {evidence[0].origin}</summary>
        {evidence.map((e,i)=><p key={i}><b>{e.origin}</b> · {e.line}</p>)}</details>}

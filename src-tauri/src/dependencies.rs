@@ -1,6 +1,33 @@
 use super::*;
 use serde_json::{Value, json};
 pub(crate) fn collect(text: &str, origin: &str, out: &mut Vec<Value>) {
+    collect_requirements(text, origin, out);
+    for line in text.lines().take(5000).filter(|l| l.len() < 600) {
+        if out.len() >= 48 {
+            break;
+        }
+        // Expose literal installation evidence for review. Only the two
+        // validated loader roots can be requested by the preview.
+        let lower = line.to_ascii_lowercase();
+        if lower.contains(".asi")
+            && (lower.contains("plugins") || lower.contains("mods"))
+            && ["copy ", "extract ", "place ", "put ", "move ", "install "]
+                .iter()
+                .any(|verb| lower.contains(verb))
+            && !(lower.contains("vicehook") && lower.contains("vise"))
+        {
+            out.push(json!({"origin":origin,"line":line,"kind":"Destination","name":"ASI"}));
+        }
+
+        if lower.contains("vise")
+            && (lower.contains("minimum") || lower.contains("recommended"))
+            && lower.contains('+')
+        {
+            out.push(json!({"origin":origin,"line":line,"kind":"Version","name":"VISE"}));
+        }
+    }
+}
+fn collect_requirements(text: &str, origin: &str, out: &mut Vec<Value>) {
     let mut requirements = false;
     for raw in text.lines().take(5000) {
         if out.len() >= 36 {
@@ -271,4 +298,22 @@ fn loader_alternatives() {
         assert_eq!(output.len(), 1);
         assert_eq!(output[0]["kind"], "Alternative");
     }
+}
+
+#[test]
+#[ignore = "Read the selected tagged GitHub README and release notes"]
+fn tagged_destinations() {
+    let d = docs(
+        &std::env::var("MODVI_TEST_REPO").unwrap(),
+        &std::env::var("MODVI_OLD_TAG").unwrap(),
+    )
+    .unwrap();
+    println!("Evidence {d}");
+    assert!(
+        d["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["kind"] == "Destination")
+    );
 }

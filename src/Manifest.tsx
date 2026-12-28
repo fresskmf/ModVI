@@ -4,7 +4,7 @@ import {FileText,FolderOpen,PackageCheck,ChevronDown} from "lucide-react";
 
 type Item={kind:string;hash:string;bytes:number;destination:string|null;selectable:boolean};
 export const destination=(path:string)=>(path.startsWith(":plugins/")||path.startsWith(":scripts/"))?path.slice(1):"mods/"+path;
-export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;loader?:string;version?:string;directories?:string[];documents?:string[];evidence?:{name:string;kind:string;origin:string;line:string}[];reason:string;installers:string[];external_only:boolean;plugin:boolean;script?:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
+export type Manifest={collection?:import("./Collection").Origin|null;analysis?:{method:string;loader?:string;loose_asi?:string;version?:string;directories?:string[];documents?:string[];evidence?:{name:string;kind:string;origin:string;line:string}[];reason:string;installers:string[];external_only:boolean;plugin:boolean;script?:boolean;requires_vise:boolean};folder:string;root:string;prefix:string;items:Record<string,Item>;extras:string[];omit:string[]};
 export type Plan={root:string;prefix:string;extras:string[];omit:string[]};
 type Props={manifest:Manifest;onReview?:(plan:Plan)=>void;dirty?:(changed:boolean)=>void};
 export function Deployment({manifest,onReview,dirty}:Props){
@@ -30,7 +30,7 @@ export function Deployment({manifest,onReview,dirty}:Props){
  <button onClick={()=>setEdit(!editing)}>Customize layout <ChevronDown/></button>
  {editing&&<><p>Select files to deploy. Keep the destination blank unless your loader supports a subfolder.</p>
  <input type="text" aria-label="Package source folder" placeholder="Source folder · automatic" value={root} onChange={e=>{setRoot(e.target.value);dirty?.(true)}}/>
- <input type="text" disabled={!!manifest.analysis?.directories?.length} aria-label="Destination subfolder" placeholder={manifest.analysis?.directories?.length?"Package controls each destination":manifest.analysis?.script?"Subfolder under scripts · optional":manifest.analysis?.plugin?"Subfolder under plugins · optional":"Subfolder under mods · optional"} value={prefix} onChange={e=>{setPrefix(e.target.value);dirty?.(true)}}/>
+ <input type="text" disabled={!!manifest.analysis?.directories?.length&&!manifest.analysis.loose_asi} aria-label="Destination subfolder" placeholder={manifest.analysis?.loose_asi?"Optional subfolder under selected loader":manifest.analysis?.directories?.length?"Package controls each destination":manifest.analysis?.script?"Subfolder under scripts · optional":manifest.analysis?.plugin?"Subfolder under plugins · optional":"Subfolder under mods · optional"} value={prefix} onChange={e=>{setPrefix(e.target.value);dirty?.(true)}}/>
  <button onClick={update}>Rebuild preview</button></>}
  </>}
  </div>

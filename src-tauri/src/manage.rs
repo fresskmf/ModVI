@@ -631,7 +631,7 @@ pub(super) fn previous_loader(
     root: &Path,
     manifest: &vault::Manifest,
 ) -> Result<Option<String>> {
-    let Some(key) = vault::single_asi(manifest) else {
+    let Some(key) = vault::loose_asi(manifest) else {
         return Ok(None);
     };
     if !db.table_exists(None, "managed").map_err(err)? {
@@ -654,8 +654,7 @@ pub(super) fn previous_loader(
         .filter(|m| {
             !m.source.contains(" · ")
                 && !m.manifest.analysis.loader.is_empty()
-                && vault::single_asi(&m.manifest)
-                    .is_some_and(|f| f.rsplit('/').next() == Some(name))
+                && vault::loose_asi(&m.manifest).is_some_and(|f| f.rsplit('/').next() == Some(name))
         })
         .map(|m| m.manifest.analysis.loader.clone());
     let first = choices.next();
@@ -1872,6 +1871,83 @@ pub async fn manage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn companion_routing() {
+        let files = vec![
+            ("Tool.asi".into(), vec![1]),
+            ("Tool.ini".into(), vec![2]),
+            ("LICENSE".into(), vec![3]),
+        ];
+        let plan = |files: &Payload| vault::plan("Tool.zip", files, "", "", &[], &[]).unwrap();
+        for dir in ["plugins", "mods"] {
+            let (mut m, mut data) = plan(&files);
+            assert_eq!(m.analysis.loose_asi, "Tool.asi");
+            vault::apply_loader(&mut m, &mut data, dir).unwrap();
+            assert_eq!(data.len(), 2);
+            for (key, b) in data {
+                let file = if b == [1] { "Tool.asi" } else { "Tool.ini" };
+                assert_eq!(analysis::location(&key), format!("{dir}/{file}"));
+                assert_eq!(m.items[file].destination.as_ref(), Some(&key));
+            }
+            assert!(m.items["LICENSE"].destination.is_none());
+        }
+        let (mut custom, mut data) =
+            vault::plan("Tool.zip", &files, "", "custom", &[], &[]).unwrap();
+        vault::apply_loader(&mut custom, &mut data, "plugins").unwrap();
+        assert!(data.iter().all(|(k, _)| k.starts_with(":plugins/custom/")));
+        assert!(vault::apply_loader(&mut custom, &mut data, "../bad").is_err());
+        for other in ["Other.ini", "Second.asi", "Data.dll"] {
+            let mut f = files.clone();
+            f.push((other.into(), vec![4]));
+            assert!(plan(&f).0.analysis.loose_asi.is_empty());
+        }
+        for dir in ["mods", "plugins"] {
+            let f = files[..2]
+                .iter()
+                .map(|(name, b)| (format!("{dir}/{name}"), b.clone()))
+                .collect();
+            let (mut m, mut data) = plan(&f);
+            assert!(vault::apply_loader(&mut m, &mut data, "mods").is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "Read a selected two-file GitHub ASI package in a temporary runner"]
+    fn companion_release_preview() {
+        let (r, l) = setup();
+        let env = |key: &str| std::env::var(key).unwrap();
+        let (source, files) = crate::github::release_files(
+            &env("MODVI_TEST_REPO"),
+            &env("MODVI_OLD_TAG"),
+            env("MODVI_OLD_ID").parse().unwrap(),
+            false,
+            true,
+        )
+        .unwrap();
+        let pending = Pending::default();
+        let preview = prepare_with_loader(
+            &pending,
+            r.path().into(),
+            l.path().into(),
+            source,
+            files,
+            "",
+            "",
+            &[],
+            &[],
+            "plugins",
+        )
+        .unwrap();
+        let keys = preview.receipt.files;
+        assert_eq!(keys.len(), 2);
+        assert!(keys.iter().all(|k| k.starts_with(":plugins/")));
+        println!("{keys:?}");
+        apply(pending.0.lock().unwrap().take().unwrap()).unwrap();
+        for k in keys {
+            assert!(r.path().join(analysis::location(&k)).is_file());
+        }
+    }
+
     #[test]
     #[ignore = "Downloads two user-selected GitHub release ZIPs to a temporary ASI runner, never loads them"]
     fn quick_asi_release_roundtrip() {

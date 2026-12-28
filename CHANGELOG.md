@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.30 — ASI plugins and companion settings
+
+- Preview a loose ASI and matching settings together in plugins/ or mods/. Review the suggested folder, change it or choose a supported subfolder before installing.
+- Compare bundled and GitHub instructions with loader requirements. Check the evidence and VISE minimum and recommended versions when available.
+- Existing installations stay in place. Back up saves and close the game and launcher before applying changes.
+
 ## 0.9.29 — Quick updates and VISE setup repair
 
 - Fix the Windows command path used for VISE installation, updates and removal. Review the publisher’s release notes on the VISE card.

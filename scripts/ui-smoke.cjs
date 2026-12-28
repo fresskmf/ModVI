@@ -17,11 +17,19 @@ await p.addInitScript(()=>{
  if(cmd.startsWith("plugin:"))return 1;
  if(cmd==="drop_package"){window.dropCount=(window.dropCount||0)+1;cmd="inspect_local"}
  if(cmd==="github_release")return {tag_name:"v1",assets:[{id:7,size:12,name:"Demo.zip"}]};
+ if(cmd==="dependency_docs"&&args.link.endsWith("/pair"))return {sources:["README"],errors:[],evidence:[
+   {name:"ASI",kind:"Destination",origin:"README",line:"Extract Demo.asi and Demo.ini into your host's plugins/ folder."},
+   {name:"VISE",kind:"Required",origin:"README",line:"VISE loader (v1.2.0+ recommended; v1.1.0+ minimum)"}]};
  if(cmd==="dependency_docs")return {sources:["README"],errors:[],evidence:[{name:"ASI loader",kind:"Alternative",origin:"README",line:"Requires ViceHook or VISE."}]};
  if(cmd==="github_preview"||cmd==="remap"){
    const key=args.loader==="plugins"?":plugins/Demo.asi":"Demo.asi";
+   if(window.pair){
+     const ini=key.replace(".asi",".ini");
+     return {token:5,runner:"Test VODKA",shared:[],kept:[],receipt:{source:"https://github.com/example/pair · v1 · Demo.zip",files:[key,ini],bytes:12},
+       manifest:{analysis:{loose_asi:key,loader:args.loader,plugin:args.loader==="plugins",reason:"ASI",installers:[]},root:"",prefix:"",omit:[],extras:[],items:{"Demo.asi":{kind:"Plugin",destination:key,selectable:true},"Demo.ini":{kind:"Settings",destination:ini,selectable:true}}}};
+   }
    return {token:4,runner:"Test VODKA",shared:[],kept:[],receipt:{source:"https://github.com/example/asi · v1 · Demo.zip",files:[key],bytes:12},
-     manifest:{analysis:{loader:args.loader,plugin:args.loader==="plugins",reason:"ASI",installers:[]},root:"",prefix:"",omit:[],extras:[],items:{"Demo.asi":{kind:"Plugin",destination:key,selectable:true}}}};
+     manifest:{analysis:{loose_asi:key,loader:args.loader,plugin:args.loader==="plugins",reason:"ASI",installers:[]},root:"",prefix:"",omit:[],extras:[],items:{"Demo.asi":{kind:"Plugin",destination:key,selectable:true}}}};
  }
  if(cmd==="inspect_local"&&window.setupOnly)return {token:9,runner:"Test VODKA",shared:[],kept:[],receipt:{source:"Bundle.zip",files:[],bytes:0},manifest:{analysis:{external_only:true,installers:["Bundle_Installer.exe"],reason:"Bundled installer runtime detected."},items:{"Bundle_Installer.exe":{},"_installer/core.dll":{}}}};
  if(cmd==="inspect_local"&&window.mixed)return {token:2,runner:"Test VODKA",shared:[],kept:[],update:{source:"Demo-1.zip",previous:{":scripts/Demo.luau":"hash"}},
@@ -183,6 +191,22 @@ await p.getByLabel(/I trust this package/).check();
 assert(await approveAsi.isEnabled());
 await p.locator(".loaderOptions button").filter({hasText:"ViceHook"}).click();
 await p.getByText("Plugin · mods/Demo.asi",{exact:true}).waitFor();
+assert(await approveAsi.isDisabled());
+await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
+await p.evaluate(()=>{
+ window.pair=true;
+ const clipboardData=new DataTransfer();
+ clipboardData.setData("text/plain","https://github.com/example/pair/releases/tag/v1");
+ window.dispatchEvent(new ClipboardEvent("paste",{clipboardData,cancelable:true}));
+});
+await p.getByText("Settings · plugins/Demo.ini",{exact:true}).waitFor();
+await p.getByText("Plugin · plugins/Demo.asi",{exact:true}).waitFor();
+await p.getByText(/Below recommendation/).waitFor();
+await p.getByLabel(/I trust this package/).check();
+await p.locator(".loaderOptions button").filter({hasText:"ViceHook"}).click();
+await p.getByText("Settings · mods/Demo.ini",{exact:true}).waitFor();
+await p.getByText("Plugin · mods/Demo.asi",{exact:true}).waitFor();
+await p.getByText(/Override active/).waitFor();
 assert(await approveAsi.isDisabled());
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await p.evaluate(()=>window.setupOnly=true);

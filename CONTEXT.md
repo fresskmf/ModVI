@@ -1,6 +1,6 @@
 # How ModVI works
 
-Reviewed against the ModVI 0.9.29 preview source. Check the release history for later changes.
+Reviewed against the ModVI 0.9.30 preview source. Check the release history for later changes.
 
 ## Why the app exists
 
@@ -35,6 +35,7 @@ Use **Settings → Backup and recovery** to create and verify a library snapshot
 
 - Within the selected source directory, an optional `modvi.toml` declares exact mappings, dependencies and version. A package recipe can describe a layout when there is no manifest. Otherwise ModVI considers supported folder structures, file types and specific bundled instructions. It cannot interpret every installer or README.
 - Bundled instructions work offline. A tagged GitHub source also supplies README and release-note evidence. Remote text cannot launch an installer. **Required** describes what the mod needs. **Verified** describes checks on this runner. **Unknown** means evidence is incomplete.
+- For one loose ASI with matching settings, the review screen keeps the files together. Explicit layouts take priority. Tagged and bundled file instructions or required loaders can select a preview root. Check the evidence, VISE version guidance and all destinations. Ambiguous choices require manual selection. Overrides reset approval. Moving an installed ASI with companions is outside this workflow.
 - For a standalone ASI, choose the loader supported by the author. When both are valid and VISE is verified with its proxy enabled, ModVI suggests `plugins/`. The ViceHook or native alternative uses `mods/`. VISE can include ViceHook.dll, so seeing the DLL alone cannot establish which loader is active. Use one copy. An eligible managed ASI can be moved from Overview after confirmation.
 - VISE is a shared framework. Check it in Frameworks or use Manage VISE during import and return to the preview. A script can also need `vise-luau.asi` and the corresponding profile switches. A publisher installer may modify files outside the managed plan. Keep its undo material.
 - Package paths may contain up to 32 components and 1,024 UTF-8 bytes. Runner paths retain the seven-component and 220-byte limits. A recognized installer runtime and setup without explicit package rules go through publisher setup. The runtime stays out of automatic game file mapping.

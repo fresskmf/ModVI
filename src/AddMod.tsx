@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Archive, FolderOpen, History, X, ShieldAlert, CheckCircle2 } from "lucide-react";
 import "./AddMod.css";
-import {standaloneAsi,destination,Deployment,type Manifest,type Plan} from "./Manifest";
+import {destination,Deployment,type Manifest,type Plan} from "./Manifest";
 import Dependencies from "./Dependencies";
 import Collection,{type Catalog} from "./Collection";
 import Frameworks from "./Frameworks";
@@ -32,7 +32,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  const scroll=useRef(0);
  const frameworks=()=>{scroll.current=dialog.current?.scrollTop||0;showVise(true);dialog.current?.scrollTo(0,0)};
  function resume(){showVise(false);refreshChecks(v=>v+1);requestAnimationFrame(()=>dialog.current?.scrollTo(0,scroll.current))}
- const asi=standaloneAsi(preview?.manifest);
+ const asi=preview?.manifest.analysis?.loose_asi;
  const needLoader=!!asi&&!preview?.manifest.analysis?.loader;
  function remap(plan:Plan,loader=preview?.manifest.analysis?.loader||""){void run("Rechecking destinations…",async()=>setPreview(await invoke<Preview>("remap",{token:preview?.token,loader,...plan})))}
  const [approved,approve]=useState(false);
@@ -150,10 +150,10 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  <button className="wide" onClick={back}>Back</button></>:
  preview?<><div className="importSource"><h3>{preview.receipt.source}</h3><code>{runner}</code></div>
  <div className="importGrid"><div className="importChecks">
- <Dependencies source={preview.receipt.source} manifest={preview.manifest} runner={runner} refreshId={checks} chooseLoader={asi&&!dirty?(loader)=>remap(preview.manifest,loader):undefined}/>
+ <Dependencies source={preview.receipt.source} manifest={preview.manifest} runner={runner} refreshId={checks} chooseLoader={asi&&!dirty&&!busy&&!vise?(loader)=>remap(preview.manifest,loader):undefined}/>
  {(analysis?.requires_vise||asi)&&<button className="viseInline" onClick={frameworks}>Manage VISE →</button>}</div>
  <div className="importPlan">
- {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{needLoader?"Select a loader to confirm the proposed destination.":analysis.reason}</p>
+ {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{needLoader?"Choose a folder in Dependencies. The paths below are provisional.":analysis.reason}</p>
  {!analysis.external_only&&!asi&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.directories?.length?analysis.directories.join(" + "):analysis.script?"scripts":analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
  {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
  {analysis.external_only&&<p>{Object.keys(preview.manifest.items).length.toLocaleString()} package files · No direct deployment to the runner</p>}

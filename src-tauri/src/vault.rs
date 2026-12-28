@@ -274,6 +274,7 @@ pub fn plan(
                 &manifest.analysis.version
             }),
     );
+    manifest.analysis.loose_asi = loose_asi(&manifest).unwrap_or_default().to_owned();
     let signature = digest(&serde_json::to_vec(&(source, &manifest)).map_err(err)?);
     manifest.folder = format!(
         "packages/mod-{name}-{}/v-{ver}-{}",
@@ -367,6 +368,69 @@ pub fn document(library: &Path, manifest: &Manifest, f: &str) -> Result<String> 
     }
     Ok(String::from_utf8_lossy(&b).into_owned())
 }
+// Imports may route one loose ASI and sibling settings as a unit.
+// Explicit directories, recipes and publisher layouts remain authoritative.
+pub fn loose_asi(m: &Manifest) -> Option<&str> {
+    if m.collection.is_some()
+        || m.analysis.external_only
+        || !m.analysis.installers.is_empty()
+        || !m.omit.is_empty()
+        || !m.extras.is_empty()
+        || m.items.keys().any(|path| {
+            matches!(
+                path.rsplit('/')
+                    .next()
+                    .unwrap()
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "modvi.toml" | "modvi-recipe.json"
+            )
+        })
+    {
+        return None;
+    }
+    let (path, item) = m
+        .items
+        .iter()
+        .find(|(p, i)| i.destination.is_some() && p.to_ascii_lowercase().ends_with(".asi"))?;
+    let (base, name) = path.rsplit_once('/').unwrap_or(("", path));
+    if base.split('/').any(|p| {
+        matches!(
+            p.to_ascii_lowercase().as_str(),
+            "plugins" | "mods" | "scripts"
+        )
+    }) {
+        return None;
+    }
+    let key = item.destination.as_deref()?;
+    let prefix = if key.starts_with(":plugins/") {
+        ":plugins/"
+    } else {
+        ""
+    };
+    let prefix = if m.prefix.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{prefix}{}/", m.prefix)
+    };
+    for (p, i) in &m.items {
+        let Some(dest) = &i.destination else { continue };
+        let (dir, file) = p.rsplit_once('/').unwrap_or(("", p));
+        if dir != base
+            || dest.strip_prefix(&prefix) != Some(file)
+            || (p != path
+                && (!manage::config(file)
+                    || !file
+                        .rsplit_once('.')?
+                        .0
+                        .eq_ignore_ascii_case(name.rsplit_once('.')?.0)))
+        {
+            return None;
+        }
+    }
+    Some(key)
+}
+
 // Only a self-contained ASI may change loader without a new package layout.
 pub fn single_asi(m: &Manifest) -> Option<&str> {
     if m.collection.is_some()
@@ -402,22 +466,44 @@ pub fn route_asi(m: &mut Manifest, loader: &str) -> Result<String> {
     for item in m.items.values_mut().filter(|i| i.destination.is_some()) {
         item.destination = Some(dest.clone());
     }
+    describe_loader(m, loader);
+    Ok(dest)
+}
+fn describe_loader(m: &mut Manifest, loader: &str) {
     m.analysis.loader = loader.into();
     m.analysis.plugin = loader == "plugins";
     m.analysis.requires_vise = m.analysis.plugin;
     m.analysis.directories = vec![loader.into()];
     m.analysis.method = format!("Managed {loader}");
     m.analysis.reason = format!("Selected ASI destination · {loader}/");
-    Ok(dest)
 }
 pub fn apply_loader(m: &mut Manifest, data: &mut Payload, loader: &str) -> Result<()> {
     if loader.is_empty() {
         return Ok(());
     }
-    if data.len() != 1 {
-        return Err("Package layout changed. Review this version individually.".into());
+    if loose_asi(m).is_none() {
+        return Err(
+            "Package layout changed. Review the author’s destinations before updating.".into(),
+        );
     }
-    data[0].0 = route_asi(m, loader)?;
+    let prefix = match loader {
+        "plugins" => ":plugins/",
+        "mods" => "",
+        _ => return Err("Choose mods or plugins.".into()),
+    };
+    for (key, _) in data {
+        let dest = format!("{prefix}{}", key.strip_prefix(":plugins/").unwrap_or(key));
+        analysis::validate_key(&dest)?;
+        let item = m
+            .items
+            .values_mut()
+            .find(|i| i.destination.as_ref() == Some(key))
+            .ok_or("Missing ASI mapping")?;
+        item.destination = Some(dest.clone());
+        *key = dest;
+    }
+    describe_loader(m, loader);
+    m.analysis.loose_asi = loose_asi(m).ok_or("Invalid ASI layout")?.to_owned();
     m.folder.push_str(&format!("-{loader}"));
     Ok(())
 }
