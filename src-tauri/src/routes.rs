@@ -125,7 +125,11 @@ fn instruction(f: &str) -> bool {
 fn docs(files: &Payload, a: &mut analysis::Analysis) {
     let mut budget = 1024 * 1024;
     for (f, b) in files {
-        if !instruction(f) || b.len() > budget || a.documents.len() >= 12 {
+        if analysis::support_path(f)
+            || !instruction(f)
+            || b.len() > budget
+            || a.documents.len() >= 12
+        {
             continue;
         }
         if let Ok(text) = std::str::from_utf8(b) {
@@ -140,10 +144,11 @@ pub fn inspect(files: &Payload, source: &str) -> Result<(analysis::Analysis, Opt
     let mut a = analysis::Analysis::default();
     let mut routes = Routes::new();
     let mut manifests = files.iter().filter(|(f, _)| {
-        f.rsplit('/')
-            .next()
-            .unwrap()
-            .eq_ignore_ascii_case("modvi.toml")
+        !analysis::support_path(f)
+            && f.rsplit('/')
+                .next()
+                .unwrap()
+                .eq_ignore_ascii_case("modvi.toml")
     });
     let declaration = manifests.next();
     if manifests.next().is_some() {
@@ -152,6 +157,21 @@ pub fn inspect(files: &Payload, source: &str) -> Result<(analysis::Analysis, Opt
     let recipe = files
         .iter()
         .any(|(f, _)| f.eq_ignore_ascii_case("modvi-recipe.json"));
+    if !recipe && declaration.is_none() {
+        if let Some(mut setup) = analysis::assisted_bundle(files)? {
+            docs(files, &mut setup);
+            return Ok((setup, None));
+        }
+        if files
+            .iter()
+            .any(|(p, _)| p.to_ascii_lowercase().ends_with(".so"))
+            && !files
+                .iter()
+                .any(|(p, _)| runtime(p) || analysis::is_setup(p))
+        {
+            return Err("Linux shared library (.so) detected. Choose the Windows release ZIP for this runner.".into());
+        }
+    }
     if let Some((path, b)) = declaration {
         if b.len() > 65536 {
             return Err("modvi.toml exceeds 64 KiB.".into());
@@ -167,7 +187,7 @@ pub fn inspect(files: &Payload, source: &str) -> Result<(analysis::Analysis, Opt
         }
         let base = &path[..path.rfind('/').map_or(0, |i| i + 1)];
         for (name, dst) in d.files {
-            valid(&name)?;
+            package_path(&name)?;
             let f = format!("{base}{name}");
             if !files.iter().any(|(p, _)| *p == f) {
                 return Err(format!("Missing manifest file: {f}"));
@@ -203,7 +223,7 @@ pub fn inspect(files: &Payload, source: &str) -> Result<(analysis::Analysis, Opt
     }
     a.installers = files
         .iter()
-        .filter(|(f, _)| analysis::is_setup(f))
+        .filter(|(f, _)| !analysis::support_path(f) && analysis::is_setup(f))
         .map(|(f, _)| f.clone())
         .collect();
     a.script = routes

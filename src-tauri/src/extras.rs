@@ -56,7 +56,7 @@ pub fn archive(src: &Path) -> Result<Payload> {
         }
         let rel = field("Path = ").ok_or("No file path")?;
         let name = rel.replace('\\', "/");
-        valid(&name)?;
+        package_path(&name)?;
         if name.starts_with('@')
             || field("Symbolic Link = ").is_some()
             || field("Hard Link = ").is_some()
@@ -84,7 +84,7 @@ pub fn recipe(files: Payload, prefix: &str) -> Result<Payload> {
     if p.is_empty() {
         return Ok(files);
     }
-    valid(p)?;
+    package_path(p)?;
     let start = format!("{p}/");
     Ok(files
         .into_iter()

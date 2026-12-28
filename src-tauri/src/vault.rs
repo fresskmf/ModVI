@@ -119,14 +119,14 @@ pub fn plan(
     let root = root.trim().trim_matches('/');
     let prefix = prefix.trim().trim_matches('/');
     if !root.is_empty() {
-        valid(root)?
+        package_path(root)?
     }
     if !prefix.is_empty() {
         valid(prefix)?
     }
     let mut seen = HashSet::new();
     for (f, _) in files {
-        valid(f)?;
+        package_path(f)?;
         if !seen.insert(f.to_lowercase()) {
             return Err(format!("Duplicate package path: {f}"));
         }
@@ -325,7 +325,7 @@ pub fn save(library: &Path, source: &str, manifest: &Manifest, files: &Payload) 
     let dir = path(library, &manifest.folder, true)?;
     let original = path(&dir, "original", true)?;
     for (f, b) in files {
-        valid(f)?;
+        package_path(f)?;
         if manifest.items.get(f).is_none_or(|x| x.hash != digest(b)) {
             return Err("Package changed since review.".into());
         }
@@ -350,7 +350,7 @@ pub fn document(library: &Path, manifest: &Manifest, f: &str) -> Result<String> 
     if !matches!(item.kind.as_str(), "Documentation" | "License") {
         return Err("Select a package document.".into());
     }
-    valid(f)?;
+    package_path(f)?;
     let parent = path(library, &format!("{}/original", manifest.folder), false)?;
     let folder = match f.rsplit_once('/') {
         Some((sub, _)) => path(&parent, sub, false)?,

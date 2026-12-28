@@ -79,11 +79,26 @@ pub(crate) fn linked(meta: &fs::Metadata) -> bool {
     meta.is_symlink()
 }
 fn valid(path: &str) -> Result<()> {
-    if path.len() > 220 || path.split('/').count() > 7 {
-        return Err("Path too long or deeply nested.".into());
+    check_path(path, "Runner", 220, 7)
+}
+fn package_path(path: &str) -> Result<()> {
+    check_path(path, "Package", 1024, 32)
+}
+fn check_path(path: &str, scope: &str, max_bytes: usize, max_depth: usize) -> Result<()> {
+    let depth = path.split('/').count();
+    if path.len() > max_bytes || depth > max_depth {
+        return Err(format!(
+            "{scope} path exceeds limits: {path} ({} of {max_bytes} bytes, {depth} of {max_depth} path components including the filename).",
+            path.len()
+        ));
     }
     for part in path.split('/') {
         let stem = part.split('.').next().unwrap().trim().to_ascii_uppercase();
+        if part.len() > 220 {
+            return Err(format!(
+                "Component exceeds 220 bytes in {scope} path: {path}"
+            ));
+        }
         if part.is_empty()
             || part.ends_with(['.', ' '])
             || part.contains(['\\', ':', '*', '?', '<', '>', '|', '"', '~'])
@@ -119,7 +134,7 @@ pub fn zip_files(input: impl Read + std::io::Seek) -> Result<Payload> {
     for i in 0..archive.len() {
         let mut f = archive.by_index(i).map_err(err)?;
         let path = f.name().replace('\\', "/");
-        valid(path.strip_suffix('/').unwrap_or(&path))?;
+        package_path(path.strip_suffix('/').unwrap_or(&path))?;
         if f.is_symlink() {
             return Err("Links are unsupported.".into());
         }
@@ -189,7 +204,7 @@ fn local(src: &Path) -> Result<Payload> {
                 .to_str()
                 .ok_or("Unsupported name")?
                 .replace('\\', "/");
-            valid(&name)?;
+            package_path(&name)?;
             files.push((name, take_file(fs::File::open(p).map_err(err)?, &mut left)?));
         }
     }
@@ -220,7 +235,7 @@ fn normalize(files: Payload) -> Result<(String, Payload)> {
         let Some(rel) = p.strip_prefix(&prefix) else {
             continue;
         };
-        valid(rel)?;
+        package_path(rel)?;
         let name = rel.to_lowercase();
         let ext = name.rsplit('.').next().unwrap_or("");
         if matches!(
@@ -923,6 +938,96 @@ mod tests {
         .unwrap();
         assert!(apply(state.0.lock().unwrap().take().unwrap()).is_err());
         assert!(!r.path().join("mods/a.dll").exists());
+    }
+    #[test]
+    fn deep_package_paths_are_distinct_from_runner_paths() {
+        let name = "a/b/c/d/e/f/g/h/i/j/readme.md";
+        assert!(package_path(name).is_ok());
+        let error = valid(name).unwrap_err();
+        assert!(error.contains(name) && error.contains("11") && error.contains("7"));
+        for bad in [
+            "../x",
+            "C:/x",
+            "/x",
+            "dir/aux.txt",
+            "foo:bar",
+            "a./x",
+            "a//b",
+            "a/../b",
+            "x\\evil",
+        ] {
+            assert!(package_path(bad).is_err())
+        }
+        assert!(package_path(&("a/".repeat(32) + "x")).is_err());
+        assert!(package_path(&vec!["a".repeat(200); 6].join("/")).is_err());
+        let files = vec![("Demo.dll".into(), vec![1]), (name.into(), vec![2])];
+        let (m, d) = vault::plan("Demo", &files, "", "", &[], &[]).unwrap();
+        assert_eq!(d.len(), 1);
+        assert!(m.items[name].destination.is_none());
+        assert!(vault::plan("Demo", &files, "", "", &[name.into()], &[]).is_err());
+    }
+    #[test]
+    fn installer_tree_stays_in_setup() {
+        let deep = "_installer/site-packages/a/b/c/d/e/f/g/support.dll";
+        let files = vec![
+            ("Example_Installer.exe".into(), vec![1]),
+            ("Example.asi".into(), vec![2]),
+            (deep.into(), vec![3]),
+            ("_installer/setup.exe".into(), vec![4]),
+            ("_installer/plugins/internal.asi".into(), vec![5]),
+        ];
+        let (m, data) = vault::plan("Example", &files, "", "", &[], &[]).unwrap();
+        assert!(m.analysis.external_only && data.is_empty());
+        assert_eq!(m.analysis.installers, ["Example_Installer.exe"]);
+        let temp = tempfile::tempdir().unwrap();
+        let exe = analysis::extract(temp.path(), &files, "Example_Installer.exe").unwrap();
+        assert_eq!(fs::read(exe.parent().unwrap().join(deep)).unwrap(), [3]);
+        vault::save(temp.path(), "Example", &m, &files).unwrap();
+        assert_eq!(
+            fs::read(temp.path().join(&m.folder).join("original").join(deep)).unwrap(),
+            [3]
+        );
+        assert!(
+            vault::plan(
+                "Other",
+                &vec![("mod/libdemo.so".into(), vec![1])],
+                "",
+                "",
+                &[],
+                &[]
+            )
+            .err()
+            .unwrap()
+            .contains("Linux")
+        );
+    }
+    #[test]
+    #[ignore = "Set MODVI_SETUP_ZIP and MODVI_LINUX_ZIP to two local release assets for preview only"]
+    fn preview_setup_and_linux_assets() {
+        let (r, l) = dirs();
+        let state = Pending::default();
+        let preview = |var: &str| {
+            let name = std::env::var_os(var).unwrap();
+            prepare(
+                &state,
+                r.path().into(),
+                l.path().into(),
+                "Example.zip".into(),
+                local(Path::new(&name)).unwrap(),
+            )
+        };
+        let p = preview("MODVI_SETUP_ZIP").unwrap();
+        println!(
+            "{} archived files, setup {:?}, {} managed destinations",
+            p.manifest.items.len(),
+            p.manifest.analysis.installers,
+            p.receipt.files.len()
+        );
+        assert!(p.manifest.analysis.external_only && p.receipt.files.is_empty());
+        assert_eq!(p.manifest.analysis.installers.len(), 1);
+        let msg = preview("MODVI_LINUX_ZIP").err().unwrap();
+        println!("{msg}");
+        assert!(msg.contains("Linux"));
     }
     #[test]
     fn unsafe_or_ambiguous() {

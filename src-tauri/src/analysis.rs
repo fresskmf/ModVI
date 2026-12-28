@@ -49,6 +49,34 @@ pub struct Analysis {
     pub external_only: bool,
 }
 
+// Detect distribution support folders before looking for game entry points.
+pub(super) fn support_path(path: &str) -> bool {
+    path.split('/').any(|s| {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "_installer" | "_internal" | "site-packages" | "installer_files" | "setup_files"
+        )
+    })
+}
+
+pub(super) fn assisted_bundle(files: &Payload) -> Result<Option<Analysis>> {
+    if !files.iter().any(|(p, _)| support_path(p)) {
+        return Ok(None);
+    }
+    let installers: Vec<_> = files
+        .iter()
+        .filter(|(p, _)| !support_path(p) && is_setup(p))
+        .map(|(p, _)| p.clone())
+        .collect();
+    if installers.is_empty() {
+        return Err("This package contains installer support files but no recognized setup. Choose the mod payload folder or provide a package manifest.".into());
+    }
+    Ok(Some(Analysis{
+        external_only:true,installers,method:"Publisher setup".into(),
+        reason:"Bundled installer runtime detected. Use publisher setup to prepare the required files. ModVI keeps installer dependencies out of the game folders.".into(),
+        ..Default::default()
+    }))
+}
 pub(super) fn is_setup(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
     name.ends_with(".exe")
@@ -123,7 +151,7 @@ pub fn inspect(files: &Payload, source: &str) -> Result<Analysis> {
             }
         }
         if !r.payload.is_empty() {
-            valid(&r.payload)?;
+            package_path(&r.payload)?;
         }
         a.script = r.destination == "scripts";
         a.plugin = match r.destination.as_str() {
@@ -132,7 +160,7 @@ pub fn inspect(files: &Payload, source: &str) -> Result<Analysis> {
             _ => return Err("Recipe destination must be mods, plugins or scripts.".into()),
         };
         if let Some(path) = r.installer {
-            valid(&path)?;
+            package_path(&path)?;
             if !path.to_ascii_lowercase().ends_with(".exe")
                 || !files.iter().any(|(f, _)| f == &path)
             {
@@ -192,11 +220,14 @@ pub fn mapped(files: Payload, a: &Analysis) -> Result<(String, Payload)> {
     };
     let mut selected = vec![];
     for (f, b) in files {
-        if f.eq_ignore_ascii_case("modvi-recipe.json") || a.installers.contains(&f) {
+        if support_path(&f)
+            || f.eq_ignore_ascii_case("modvi-recipe.json")
+            || a.installers.contains(&f)
+        {
             continue;
         }
         if let Some(rel) = f.strip_prefix(&prefix) {
-            valid(rel)?;
+            package_path(rel)?;
             if a.script {
                 let lower = rel.to_ascii_lowercase();
                 let ext = lower.rsplit('.').next().unwrap_or("");
@@ -277,7 +308,7 @@ pub(super) fn extract(base: &Path, files: &Payload, installer: &str) -> Result<P
     fs::create_dir(&dir).map_err(err)?;
     let mut seen = HashSet::new();
     for (f, bytes) in files {
-        valid(f)?;
+        package_path(f)?;
         if !seen.insert(f.to_lowercase()) {
             return Err("Duplicate file".into());
         }
@@ -294,7 +325,7 @@ pub(super) fn extract(base: &Path, files: &Payload, installer: &str) -> Result<P
             return Err("Extracted file differs from source".into());
         }
     }
-    valid(installer)?;
+    package_path(installer)?;
     let path = dir.join(installer);
     if !path.is_file() {
         return Err("Missing installer".into());

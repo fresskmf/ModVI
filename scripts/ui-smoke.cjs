@@ -23,6 +23,7 @@ await p.addInitScript(()=>{
    return {token:4,runner:"Test VODKA",shared:[],kept:[],receipt:{source:"https://github.com/example/asi · v1 · Demo.zip",files:[key],bytes:12},
      manifest:{analysis:{loader:args.loader,plugin:args.loader==="plugins",reason:"ASI",installers:[]},root:"",prefix:"",omit:[],extras:[],items:{"Demo.asi":{kind:"Plugin",destination:key,selectable:true}}}};
  }
+ if(cmd==="inspect_local"&&window.setupOnly)return {token:9,runner:"Test VODKA",shared:[],kept:[],receipt:{source:"Bundle.zip",files:[],bytes:0},manifest:{analysis:{external_only:true,installers:["Bundle_Installer.exe"],reason:"Bundled installer runtime detected."},items:{"Bundle_Installer.exe":{},"_installer/core.dll":{}}}};
  if(cmd==="inspect_local"&&window.mixed)return {token:2,runner:"Test VODKA",shared:[],kept:[],update:{source:"Demo-1.zip",previous:{":scripts/Demo.luau":"hash"}},
    receipt:{source:"Demo-2.zip",files:[":scripts/Demo.luau",":plugins/Input.asi"],bytes:12},
    manifest:{analysis:{directories:["plugins","scripts"],documents:["README.md"],evidence:[{name:"VISE",kind:"Required",origin:"README.md",line:"Requires VISE."}],script:true,plugin:true,requires_vise:true,reason:"Mixed",installers:[]},prefix:"",root:"",items:{
@@ -155,6 +156,17 @@ assert(await approveAsi.isEnabled());
 await p.locator(".loaderOptions button").filter({hasText:"ViceHook"}).click();
 await p.getByText("Plugin · mods/Demo.asi",{exact:true}).waitFor();
 assert(await approveAsi.isDisabled());
+await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
+await p.evaluate(()=>window.setupOnly=true);
+await click("+ Add mod");
+await click("Choose archive or mod file");
+await p.getByText("2 package files · No direct deployment to the runner").waitFor();
+const setup=p.getByRole("button",{name:"Run setup…",exact:true});
+await setup.waitFor();
+assert(await setup.isDisabled());
+assert.equal(await p.getByRole("button",{name:"Install files",exact:true}).count(),0);
+await p.getByLabel(/I trust this package/).check();
+assert(await setup.isEnabled());
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await click("+ Add mod");
 await click("Import from GitHub");

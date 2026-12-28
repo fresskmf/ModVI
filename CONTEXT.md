@@ -1,6 +1,6 @@
 # How ModVI works
 
-Reviewed against ModVI 0.9.27, commit `0ce8660`. This is a description of that build. Check the release history for later changes.
+Reviewed against the ModVI 0.9.28 preview source. Check the release history for later changes.
 
 ## Why the app exists
 
@@ -37,6 +37,7 @@ Use **Settings → Backup and recovery** to create and verify a library snapshot
 - Bundled instructions work offline. A tagged GitHub source also supplies README and release-note evidence. Remote text cannot launch an installer. **Required** describes what the mod needs. **Verified** describes checks on this runner. **Unknown** means evidence is incomplete.
 - For a standalone ASI, choose the loader supported by the author. When both are valid and VISE is verified with its proxy enabled, ModVI suggests `plugins/`. The ViceHook or native alternative uses `mods/`. VISE can include ViceHook.dll, so seeing the DLL alone cannot establish which loader is active. Use one copy. An eligible managed ASI can be moved from Overview after confirmation.
 - VISE is a shared framework. Check it in Frameworks or use Manage VISE during import and return to the preview. A script can also need `vise-luau.asi` and the corresponding profile switches. A publisher installer may modify files outside the managed plan. Keep its undo material.
+- Package paths may contain up to 32 components and 1,024 UTF-8 bytes. Runner paths retain the seven-component and 220-byte limits. A recognized installer runtime and setup without explicit package rules go through publisher setup. The runtime stays out of automatic game file mapping.
 - A supported collection lets you choose components individually. A mixed package can instead use several folders for one mod. Splitting or combining them arbitrarily would break ownership and rollback.
 
 ## Where to look when something changes

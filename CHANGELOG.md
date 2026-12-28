@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.28 — Bundled installers and deep archive paths
+
+- Inspect packages with deeper directory trees while keeping the existing limits for runner files.
+- Keep recognized installer runtimes out of managed game folders. Review and approve publisher setup separately.
+- Explain unsupported Linux packages and show the offending path and limits when inspection fails.
+
 ## 0.9.27 — Faster imports and ASI loader choices
 
 - Inspect dropped files, folders and pasted GitHub links immediately. Keep manual approval for installation.

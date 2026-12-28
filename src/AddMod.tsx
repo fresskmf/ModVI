@@ -156,12 +156,13 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{needLoader?"Select a loader to confirm the proposed destination.":analysis.reason}</p>
  {!analysis.external_only&&!asi&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.directories?.length?analysis.directories.join(" + "):analysis.script?"scripts":analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
  {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
- {analysis.installers.length>0&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
+ {analysis.external_only&&<p>{Object.keys(preview.manifest.items).length.toLocaleString()} package files · No direct deployment to the runner</p>}
+ {analysis.installers.length>0&&!analysis.external_only&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
  {analysis.plugin&&!asi&&<p>Check release notes for obsolete files from earlier versions. Untracked files are never deleted automatically.</p>}
  </aside>}
- {!selected&&<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>}
+ {!selected&&!analysis?.external_only&&<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>}
  </div></div>
- {selected?<><p>ModVI archives the package and copies any existing mapped files before setup. Check the destination in the installer. Back up saves separately. Publisher setup can change other files outside this plan.</p>
+ {selected?<><p>{analysis?.external_only?"The publisher controls which files change. ModVI cannot back up unknown destinations. Back up the runner and saves first, then verify the destination and installer log.":"ModVI archives the package and copies existing mapped files before setup. Check the installer destination and back up saves separately. Publisher setup can change files outside this plan."}</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package and closed the runner and game.</label>
  <div className="line"><button onClick={back}>Cancel</button><button disabled={!approved} onClick={()=>stage(false)}>Open extracted folder</button>
  <button className="primary" disabled={!approved} onClick={()=>stage(true)}>Run setup…</button></div></>:<>{preview.conflict&&<p role="alert">{preview.conflict} Review the layout below or cancel. Files will not be overwritten.</p>}{dirty&&<p role="alert">Rebuild your preview before installing.</p>}

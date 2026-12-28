@@ -4,7 +4,7 @@
 
 ModVI manages GTA VI mods, profiles and personal builds on Windows. Review and apply packages in ModVI, then close it and play through the original VODKA launcher.
 
-## Windows preview · 0.9.27
+## Windows preview · 0.9.28
 
 Use either the per-user setup executable or the standalone x64 application. Close existing ModVI windows first. Back up your library folder, including modvi.db and packages, before changing versions.
 
