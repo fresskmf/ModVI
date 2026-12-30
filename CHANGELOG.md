@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.32 — One mod library across runners
+
+- Compare saved mod versions and file status across registered installations. Review and install a saved package on another supported runner without downloading it again.
+- Portable Tequila supports limited transfers and removal of unchanged copies. Manage frameworks and toggles in Tequila. Close launchers and back up settings before applying changes.
+- Resolve the current GitHub tag and refresh update manifests to avoid stale results after publication. Signature checks and manual approval remain required.
+
 ## 0.9.31 — Automatic runner discovery and switching
 
 - Select the runner name to register discovered installations, name them or switch without copying files. Your current connection is remembered.

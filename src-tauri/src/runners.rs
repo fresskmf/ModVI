@@ -56,6 +56,9 @@ fn safe(path: &Path) -> bool {
             Err(e) => !d.is_empty() && e.kind() == std::io::ErrorKind::NotFound,
         })
 }
+pub(crate) fn is_tequila(p: &Path) -> bool {
+    safe(p) && identify(p).is_some_and(|d| d.name == "Tequila")
+}
 pub(super) fn writable(path: &Path) -> Option<&'static str> {
     let d = identify(path)?;
     (d.mode != "Inventory only" && safe(path)).then_some(d.name)

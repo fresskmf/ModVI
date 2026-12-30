@@ -1,3 +1,4 @@
+import SharedLibrary from "./SharedLibrary";
 import {useRunners} from "./Runners";
 import {Guide,useInbox} from "./Inbox";
 import {publish} from "./notices";
@@ -46,10 +47,14 @@ export default function App(){
  const [report,setReport]=useState("");
  const runners=useRunners(runner,(path,inventory)=>{
    connect(false,path);setEntries([]);setReport("");setDrop(undefined);setRepo("");setAdding(false);
-   if(page!=="Setup")navigate(inventory||!library?"Inventory":"Library");
+   if(page!=="Setup")navigate(!library?"Inventory":"Library");chooseScope(inventory?"all":"runner");
  });
  const runnerLabel=runners.label;
  const locked=!!runners.locked;
+ const [scope,scopeTo]=useState(""),[initialMod,startMod]=useState("");
+ const hasShared=!!library&&runners.ready&&(runners.saved.length>1||locked);
+ const shared=hasShared&&page==="Library"&&(locked||scope!=="runner");
+ const chooseScope=(next:string,id="")=>{startMod(id);scopeTo(next)};
  useEffect(()=>{
    const review=(e:Event)=>{const url=(e as CustomEvent<string>).detail;if(locked||!url||!runner||!library)return;setRepo(url);setAdding(true)};
    window.addEventListener("modvi-setup",review);return()=>window.removeEventListener("modvi-setup",review);
@@ -85,7 +90,7 @@ export default function App(){
  const all=demo&&!isTauri()?samples:entries;
  const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path,owner(e)].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
- const navigate=(p:string)=>{if(page==="Setup"&&p!=="Setup")save("setupSeen","yes");if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
+ const navigate=(p:string)=>{startMod("");if(p==="Library")scopeTo("");if(page==="Setup"&&p!=="Setup")save("setupSeen","yes");if(p===page)window.dispatchEvent(new Event("modvi-index"));document.querySelector("main")?.scrollTo(0,0);setPage(p);setQuery("");setFull(false);select("")};
  useEffect(()=>{
    let active=true;
    setEntries([]);setError("");setBusy(!!runner);
@@ -151,12 +156,13 @@ export default function App(){
    {showUpdater&&<dialog className="appUpdateDialog" aria-label="ModVI updates" role="dialog" ref={el=>{if(el&&!el.open)el.showModal()}} onClose={()=>openUpdater(false)}>
     <div className="line"><h2>Application updates</h2><button aria-label="Close updates" onClick={()=>openUpdater(false)}><X/></button></div>{appUpdates.panel}
    </dialog>}
-   {runners.dialog}<main><header>{runners.button}{runner&&<span className="runnerMode">{runners.active?.offline?"Unavailable":locked?"Inventory only":runners.active?.mode==="Experimental"?"Experimental":""}</span>} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
+   {runners.dialog}<main><header>{runners.button}{runner&&<span className="runnerMode">{runners.active?.offline?"Unavailable":locked?runners.active?.name==="Tequila"?"Library transfers":"Inventory only":runners.active?.mode==="Experimental"?"Experimental":""}</span>} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
 
    {inbox.button}<button className="primary" disabled={busy||locked} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {!locked&&adding&&<AddMod repo={setupRepo} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop(undefined);setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
+   {!locked&&adding&&<AddMod repo={setupRepo} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop(undefined);setAdding(false)}} refresh={async()=>{navigate("Library");chooseScope("runner");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Updates"&&appUpdates.available&&!showUpdater&&appUpdates.panel} {locked&&["Library","Updates","Changes","Profiles","Frameworks"].includes(page)?<section className="setup"><h1>{runnerLabel}</h1><p>{!runners.ready?"Checking installation…":runners.active?.offline?"Reconnect this installation or choose another runner.":"Inventory only. Manage mods and frameworks in the launcher until deployment support is verified."}</p><button onClick={()=>navigate("Inventory")}>View inventory</button> <button onClick={()=>runners.show(true)}>Switch runner</button></section>:page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
+   {page==="Library"&&hasShared&&<div className="libraryScope"><button aria-pressed={shared} onClick={()=>chooseScope("all")}>All runners</button>{runner&&!locked&&<button aria-pressed={!shared} onClick={()=>chooseScope("runner")}>{runnerLabel} only</button>}</div>}
+   {page==="Updates"&&appUpdates.available&&!showUpdater&&appUpdates.panel} {shared?<SharedLibrary key={library+runner} library={library} runners={runners.saved} current={runner} manage={()=>runners.show(true)} open={id=>chooseScope("runner",id)} refresh={refresh}/>:locked&&["Library","Updates","Changes","Profiles","Frameworks"].includes(page)?<section className="setup"><h1>{runnerLabel}</h1><p>{!runners.ready?"Checking installation…":runners.active?.offline?"Reconnect this installation or choose another runner.":runners.active?.name==="Tequila"?"Use Library → All runners for saved mods. Manage frameworks and other changes in Tequila.":"Inventory only. Manage mods and frameworks in the launcher until deployment support is verified."}</p><button onClick={()=>navigate("Inventory")}>View inventory</button> <button onClick={()=>runners.show(true)}>Switch runner</button></section>:page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>
    {runner?<Frameworks runner={runner} refreshInventory={refresh}/>:<aside className="frameworkCard"><div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>
@@ -175,7 +181,7 @@ export default function App(){
     </div>
     {report&&<pre className="frameworkReport">{report}</pre>}
    </aside>
-   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&(isTauri()||runner&&library)))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Connect your setup</h1><p>Choose a runner and library to manage mods. You can review existing files in Inventory with only a runner selected.</p><button onClick={()=>navigate("Setup")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage locked={locked} discovered={runners.count} key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={(lib,p)=>{if(!lib&&p)void runners.detected(p);else connect(lib,p)}} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
+   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&(isTauri()||runner&&library)))? (runner&&library?<Packages initialMod={initialMod} page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Connect your setup</h1><p>Choose a runner and library to manage mods. You can review existing files in Inventory with only a runner selected.</p><button onClick={()=>navigate("Setup")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage locked={locked} discovered={runners.count} key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={(lib,p)=>{if(!lib&&p)void runners.detected(p);else connect(lib,p)}} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?(isTauri()?"INVENTORY":"DESIGN PREVIEW"):runnerLabel.toUpperCase()}</div><h1>{demo?(isTauri()?"Choose a runner":"Sample library"):"Local inventory"}</h1>
    <div>{all.length} {demo&&!isTauri()?"examples":all.length===1?"file":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
    <div className="tools">{!locked&&page==="Inventory"&&runner&&library&&<div className="switch">{["Physical","By mod"].map((v,j)=><button key={v} aria-pressed={logical===!!j} onClick={()=>{group(!!j);save("inventoryMode",j?"logical":"physical")}}>{v}</button>)}</div>}{page==="Inventory"&&!grouped&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}

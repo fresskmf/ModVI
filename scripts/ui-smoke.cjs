@@ -47,6 +47,12 @@ await p.addInitScript(()=>{
  const info=path=>({path,identity:path.toLowerCase(),name:path==="Test VODKA"?"VODKA":"Tequila",exe:path==="Test VODKA"?"vodka.exe":"tequila.exe",stamp:"123",mode:path==="Test VODKA"?"Managed":"Inventory only",folders:["mods"],signals:[]});
  if(cmd==="discover_runners")return [info("Test VODKA"),info("Test Tequila")];
  if(cmd==="inspect_runner")return info(args.path);
+ if(cmd==="shared_library"){
+   const row={name:"Demo Motel",group:"demo",id:"demo",source:"example",files:["mods/demo.dll"],version:"v1",status:"Installed",path:"Test VODKA"};
+   if(args.action==="preview")return {...row,token:"proof"};
+   if(args.action==="apply"){window.copied=args.arg;return null}
+   return {rows:window.copied?[row,{...row,path:"Test Tequila",copy:true}]:[row],matches:[],errors:[]}
+ }
  if(cmd==="runner_inventory")return [{path:"mods/tequila-demo.dll",kind:"DLL",size:12}];
  if(args?.runner==="Test Tequila"&&["inventory","framework_status","manage","install_native","inspect_local","drop_package"].includes(cmd)) window.badRunnerCall=cmd;
  if(cmd==="discover_vodka")return "Test VODKA";
@@ -250,18 +256,31 @@ await click("Group by collection");
 assert.equal(await p.locator(".collectionHead").count(),0);
 await click("Switch runner");
 await click("Add runner");
+await p.locator(".sharedTitle").click();
+await click("Install on Tequila");
+const confirm=p.getByRole("button",{name:"Confirm installation"});
+assert(await confirm.isDisabled());
+await p.getByLabel(/I trust this package/).check();
+await confirm.click();
+await p.getByText("Tequila · v1 · Installed").waitFor();
+assert.equal(await p.evaluate(()=>window.copied.target),"Test Tequila");
+await nav("Inventory");
 await p.getByText("tequila-demo.dll",{exact:true}).first().waitFor();
 assert(await p.getByRole("button",{name:"+ Add mod",exact:true}).isDisabled());
 await nav("Frameworks");
-await p.getByText(/Inventory only. Manage mods/).waitFor();
+await p.getByText(/Use Library .* All runners/).waitFor();
 assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);
 await p.reload();
-await p.getByText(/Inventory only. Manage mods/).waitFor();
+await p.locator(".sharedTitle").waitFor();
 assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);
 await click("Switch runner");
 await click("Switch");
 await p.getByText("Demo Motel",{exact:true}).first().waitFor();
 await p.locator(".miniName").first().waitFor();
+await click("All runners");
+await p.locator(".sharedTitle").click();
+await click("Open mod");
+await p.locator(".modTabs").waitFor();
 assert.deepEqual(errors,[]);console.log('UI smoke passed');
 } catch(e){console.log(e.message);process.exitCode=1}finally{await browser.close()}
 })()

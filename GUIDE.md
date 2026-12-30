@@ -6,13 +6,24 @@ Close VODKA and the game. If you already use ModVI, create and verify a library 
 
 Builds through 0.9.16.1 require a manual upgrade to a trusted release. The standalone executable shares preferences and library data. To stay standalone, download its replacement separately.
 
+## Install an existing mod on another runner
+
+With multiple registered installations, Library opens on **All runners**. Use the runner-only tab for the active managed setup. Switching to Tequila keeps the shared library accessible. A mod can have different saved versions and settings on each runner.
+
+1. Expand a mod to see each destination. Choose a source under **Use saved package**. The list groups managed records by collection component, GitHub repository or local package name and runtime filenames. Similar names on disk alone cannot establish ownership.
+2. Select **Install on** beside a runner. Review the destination, version and files. The transfer uses verified library content, including tracked settings. It does not fetch another ZIP, clone profiles, transfer version history or install frameworks.
+3. Close the game and launchers, back up settings, and approve this destination. Repeat for another installation if desired. **Installed** means the saved file hashes match. Verify activation and compatibility separately in the destination launcher.
+
+Copies on managed runners can be managed independently. For portable Tequila, use **Remove copy** to review removal of unchanged ModVI transfers and their tracked settings. Other Tequila packages, updates, activation and VISE remain under launcher control. The transfer never writes the marketplace manifest. A matching external file, missing loader, unsupported layout, unresolved settings change or protected path can block a transfer. Resolve the warning before retrying. Use Recover after an interrupted change.
+
 ## Register and switch runners
 
 In 0.9.31, click the runner name at the top left or open Settings → Runners → Manage runners. An existing connected runner is remembered automatically. Select **Add runner** on a discovered installation to register and switch. For a portable installation, choose its folder or drop the folder or executable into the runner dialog. Nothing launches or deploys when you switch.
 
 - **Managed** — Original VODKA. Continue using its normal launcher.
 - **Experimental** — Existing VODKA Continued and LARP integrations. Verify compatibility before making changes.
-- **Inventory only** — Tequila, unknown executables and ambiguous installations. Inspect supported files under mods, plugins and scripts. Use the launcher for installations, toggles and VISE. ModVI cannot yet interpret Tequila package ownership or enabled states. No missing directory is created.
+- **Library transfers** — Portable Tequila accepts eligible saved mods from All runners. Verify the launcher folder and enable VISE there before transferring dependent plugins or scripts.
+- **Inventory only** — Unknown executables and ambiguous installations. Inspect supported files under mods, plugins and scripts.
 
 Scan again checks known AppData locations, Windows App Paths and matching uninstall records. A folder with linked deployment roots is refused. Open Detection details to name installations or check an optional public GitHub README. Folder and loader mentions are hints. They never authorize changes.
 

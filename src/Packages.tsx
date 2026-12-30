@@ -13,8 +13,8 @@ import ExternalSetups from "./ExternalSetups";
 import {checkRelease,labelFor,type Release} from "./releaseChecks";
 type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={original:boolean;interrupted:{id:string;source:string;lines:string[];token:string}[];activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
-type Props={revision:number;page:string;runner:string;library:string;entries:{path:string;owner?:string|null;framework?:boolean;verified?:boolean|null}[];refresh:()=>Promise<void>};
-export default function Packages({revision,page,runner,library,entries,refresh}:Props){
+type Props={initialMod?:string;revision:number;page:string;runner:string;library:string;entries:{path:string;owner?:string|null;framework?:boolean;verified?:boolean|null}[];refresh:()=>Promise<void>};
+export default function Packages({initialMod,revision,page,runner,library,entries,refresh}:Props){
  const [model,setModel]=useState<Model>({original:false,interrupted:[],activity:[],profile:"",profiles:{},mods:{},issues:{},undo:false});
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[name,setName]=useState("");
  const [notice,notify]=useState("");
@@ -61,7 +61,7 @@ export default function Packages({revision,page,runner,library,entries,refresh}:
  function star(id:string){
  const key=runner+"|"+id;const next=stars.includes(key)?stars.filter(s=>s!==key):[...stars,key];favorite(next);localStorage.setItem("modvi.favorites",JSON.stringify(next))
  }
- useEffect(()=>{inspect("");setEstimate(undefined);notify("");},[page])
+ useEffect(()=>{inspect(initialMod||"");setEstimate(undefined);notify("");},[page,initialMod])
  async function calculate(){
  setBusy(true);setError("");
  try{setEstimate(await invoke("manage",{runner,library,action:"estimate",id:"",arg:null}))}catch(e){setError(String(e))}finally{setBusy(false)}

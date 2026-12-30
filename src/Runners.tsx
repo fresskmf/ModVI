@@ -4,7 +4,7 @@ import {Check,ChevronDown,FolderPlus,Gamepad2,RefreshCw,X} from "lucide-react";
 import "./Runners.css";
 
 type Report={path:string;identity:string;name:string;mode:string;exe:string;stamp:string;folders:string[];signals:string[]};
-type Saved=Report & {alias?:string;offline?:boolean;changed?:boolean;review?:boolean};
+export type Saved=Report & {alias?:string;offline?:boolean;changed?:boolean;review?:boolean};
 const key="modvi.runners.v1";
 const read=(path:string)=>invoke<Report>("inspect_runner",{path});
 function stored():Saved[]{
@@ -70,7 +70,7 @@ export function useRunners(path:string,switchTo:(p:string,inventory:boolean)=>vo
  </dialog>;
  async function detected(p:string){try{const r=await read(p);if(r.name==='VODKA'&&r.mode==='Managed')await activate(r);else await inspect(p)}catch(e){fail(String(e));show(true)}}
  const button=<button className="runnerSwitch" disabled={working} onClick={()=>show(true)} aria-label="Switch runner" title={path||"Add runner"}><Gamepad2/><strong>{label}</strong><ChevronDown/></button>;
- return {button,dialog,active,locked,ready:!path||validated===path,label,show,inspect,detected,count:candidates.length,open};
+ return {saved,button,dialog,active,locked,ready:!path||validated===path,label,show,inspect,detected,count:candidates.length,open};
 }
 
 function Row({r,active,change,select,disabled}:{r:Saved;active?:boolean;change?:(r:Saved,alias?:string)=>void;select:(r:Saved)=>void;disabled:boolean}){
@@ -81,12 +81,12 @@ function Row({r,active,change,select,disabled}:{r:Saved;active?:boolean;change?:
    catch(e){set(String(e))}
  }
  return <article className="runnerRow">
-   <div className="line"><div><strong>{title(r)}</strong><small>{r.offline?"Location unavailable":r.mode}{r.changed?" · Installation changed":""}</small></div>
+   <div className="line"><div><strong>{title(r)}</strong><small>{r.offline?"Location unavailable":r.name==="Tequila"?"Library transfers":r.mode}{r.changed?" · Installation changed":""}</small></div>
    {active&&!r.review?<b><Check/> Active</b>:<button disabled={disabled||r.offline} onClick={()=>select(r)}>{r.review?"Accept change":change?"Switch":"Add runner"}</button>}</div>
    <code>{r.path}</code>
    {r.review&&<p>Runner identity or support changed. Review before accepting.</p>}{r.offline?<p>Reconnect the original location to recover its history. Adding another path creates a separate record.</p>:<>
    <p>{r.exe} · {r.folders.length?r.folders.join(" · "):"No standard mod folders detected"}</p>
-   {r.mode==="Inventory only"&&<p>File listing only. Use the runner for installation and framework changes.</p>}</>}
+   {r.mode==="Inventory only"&&<p>{r.name==="Tequila"?"Install eligible saved mods from All runners. Manage VISE in Tequila.":"File listing only. Manage changes in the launcher."}</p>}</>}
    <details><summary>Detection details{change?" and preferences":""}</summary>
     <p>{r.name} · {r.signals.join(" · ")||"No additional signals"}</p>
     {change&&<div className="actions"><input aria-label="Installation nickname" placeholder={r.name} value={alias} maxLength={48} onChange={e=>rename(e.target.value)}/><button disabled={disabled} onClick={()=>change(r,alias)}>Save name</button>{!active&&<button disabled={disabled} onClick={()=>change(r)}>Forget shortcut</button>}</div>}

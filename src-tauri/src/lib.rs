@@ -412,6 +412,7 @@ pub fn run() {
             install::assisted::stage_setup,
             install::assisted::setup_records,
             install::manage::manage,
+            install::manage::shared::shared_library,
             install::manage::logical_inventory,
             runner_label,
             keystone,

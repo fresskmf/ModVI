@@ -1,3 +1,5 @@
+#[path = "shared.rs"]
+pub mod shared;
 use super::*;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
