@@ -1,6 +1,6 @@
 # How ModVI works
 
-Reviewed against the ModVI 0.9.30 preview source. Check the release history for later changes.
+Reviewed against the ModVI 0.9.31 preview source. Check the release history for later changes.
 
 ## Why the app exists
 
@@ -56,6 +56,7 @@ On original VODKA, eligible top-level native binaries use the launcher’s disab
 
 ## Design decisions to preserve
 
+- Runner registrations live in modvi.runners.v1. The shared library retains runner records by canonical installation path. Recognized names, locations and management modes live in src-tauri/src/runners.rs. Registration does not authorize a new write adapter. Use Inventory only until a new runner’s package ownership, framework behavior and activation are understood. README hints never grant write access.
 - Keep the original VODKA workflow usable without ModVI running. Keystone tools and other runner migrations remain experimental. Check each runner independently.
 - Automate inspection and update discovery. Keep deployment, app updates, publisher setup and destructive cleanup under user control. Select the sidebar version to check ModVI itself. VISE uses the publisher’s installer and has its own release notes and confirmation.
 - Prefer package metadata and reusable rules over mod-specific branches. Preserve user edits and show conflicts. Never infer that an unknown file is disposable.

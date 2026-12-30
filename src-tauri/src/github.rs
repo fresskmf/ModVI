@@ -653,3 +653,32 @@ fn isolated_vise_staging() {
     assert!(stage_vise(folder.path(), data).is_ok());
     assert!(stage_vise(folder.path(), vec![]).is_err());
 }
+
+#[tauri::command]
+pub async fn runner_readme(link: String) -> Result<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ep = endpoint(&link)?;
+        let repo = ep
+            .strip_suffix("/releases/latest")
+            .ok_or("Use a public repository URL")?;
+        let response = client()?
+            .get(format!("{repo}/readme"))
+            .header("Accept", "application/vnd.github.raw+json")
+            .timeout(Duration::from_secs(12))
+            .send()
+            .map_err(err)?
+            .error_for_status()
+            .map_err(err)?;
+        let mut text = String::new();
+        response
+            .take(524289)
+            .read_to_string(&mut text)
+            .map_err(err)?;
+        if text.len() > 524288 {
+            return Err("README too large".into());
+        }
+        Ok(crate::runners::hints(&text))
+    })
+    .await
+    .map_err(err)?
+}

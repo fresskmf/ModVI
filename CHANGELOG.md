@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.31 — Automatic runner discovery and switching
+
+- Select the runner name to register discovered installations, name them or switch without copying files. Your current connection is remembered.
+- Review supported folders, launcher and framework markers, and optional GitHub README hints. Tequila and unknown runners open in inventory-only mode.
+- VODKA remains managed. Continued and LARP remain experimental. Back up your library before upgrading.
+
 ## 0.9.30 — ASI plugins and companion settings
 
 - Preview a loose ASI and matching settings together in plugins/ or mods/. Review the suggested folder, change it or choose a supported subfolder before installing.

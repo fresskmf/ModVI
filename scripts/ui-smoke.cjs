@@ -44,6 +44,11 @@ await p.addInitScript(()=>{
      "Demo.luau":{kind:"Plugin",destination:":scripts/Demo.luau",selectable:true},
      "README.md":{kind:"Documentation",destination:null,selectable:false}
    }}};
+ const info=path=>({path,identity:path.toLowerCase(),name:path==="Test VODKA"?"VODKA":"Tequila",exe:path==="Test VODKA"?"vodka.exe":"tequila.exe",stamp:"123",mode:path==="Test VODKA"?"Managed":"Inventory only",folders:["mods"],signals:[]});
+ if(cmd==="discover_runners")return [info("Test VODKA"),info("Test Tequila")];
+ if(cmd==="inspect_runner")return info(args.path);
+ if(cmd==="runner_inventory")return [{path:"mods/tequila-demo.dll",kind:"DLL",size:12}];
+ if(args?.runner==="Test Tequila"&&["inventory","framework_status","manage","install_native","inspect_local","drop_package"].includes(cmd)) window.badRunnerCall=cmd;
  if(cmd==="discover_vodka")return "Test VODKA";
  if(cmd==="choose_folder")return "Test Library";
  if(cmd==="runner_label")return "VODKA";
@@ -243,6 +248,20 @@ assert.equal(await p.locator(".collection input:checked").count(),0);
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await click("Group by collection");
 assert.equal(await p.locator(".collectionHead").count(),0);
+await click("Switch runner");
+await click("Add runner");
+await p.getByText("tequila-demo.dll",{exact:true}).first().waitFor();
+assert(await p.getByRole("button",{name:"+ Add mod",exact:true}).isDisabled());
+await nav("Frameworks");
+await p.getByText(/Inventory only. Manage mods/).waitFor();
+assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);
+await p.reload();
+await p.getByText(/Inventory only. Manage mods/).waitFor();
+assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);
+await click("Switch runner");
+await click("Switch");
+await p.getByText("Demo Motel",{exact:true}).first().waitFor();
+await p.locator(".miniName").first().waitFor();
 assert.deepEqual(errors,[]);console.log('UI smoke passed');
 } catch(e){console.log(e.message);process.exitCode=1}finally{await browser.close()}
 })()

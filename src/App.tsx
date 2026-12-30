@@ -1,3 +1,4 @@
+import {useRunners} from "./Runners";
 import {Guide,useInbox} from "./Inbox";
 import {publish} from "./notices";
 import {BookOpen} from "lucide-react";
@@ -12,7 +13,7 @@ import AddMod,{githubSource} from "./AddMod";
 import metadata from "../package.json";
 import { useEffect, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Boxes, FileSearch, Stethoscope, Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, Gamepad2, ChevronRight } from "lucide-react";
+import { Boxes, FileSearch, Stethoscope, Download, Puzzle, Layers, History, Library, PanelLeft, Settings, Search, FolderOpen, RefreshCw, ArrowLeft, LayoutGrid, List, Table2, ArrowUpRight, Box, X, Star, ChevronRight } from "lucide-react";
 import "./App.css";
 import "./Polish.css";
 
@@ -41,16 +42,20 @@ export default function App(){
  const [page,setPage]=useState(()=>runner||library||pref("setupSeen")||!isTauri()?"Library":"Setup"), [query,setQuery]=useState(""),[selected,select]=useState(""),[full,setFull]=useState(false);
  const [stars,setStars]=useState<string[]>(()=>JSON.parse(pref("stars")||"[]"));
  const [setupRepo,setRepo]=useState("");
- useEffect(()=>{
-   const review=(e:Event)=>{const url=(e as CustomEvent<string>).detail;if(!url||!runner||!library)return;setRepo(url);setAdding(true)};
-   window.addEventListener("modvi-setup",review);return()=>window.removeEventListener("modvi-setup",review);
- },[runner,library]);
  const [adding,setAdding]=useState(false); const demo=!runner;
- const [runnerLabel,setLabel]=useState("Runner"),[report,setReport]=useState("");
- useEffect(()=>{let active=true;
- if(runner)invoke<string|null>("runner_label",{runner}).then(v=>{if(active){setLabel(v||"Runner");document.documentElement.style.setProperty("--a",v==="LARP"?"#ffba72":v==="VODKA Continued"?"#bcafff":"#55e7cb")}}).catch(()=>{if(active)setLabel("Runner")});
- else{setLabel("VODKA");document.documentElement.style.removeProperty("--a")}
- return()=>{active=false}},[runner]);
+ const [report,setReport]=useState("");
+ const runners=useRunners(runner,(path,inventory)=>{
+   connect(false,path);setEntries([]);setReport("");setDrop(undefined);setRepo("");setAdding(false);
+   if(page!=="Setup")navigate(inventory||!library?"Inventory":"Library");
+ });
+ const runnerLabel=runners.label;
+ const locked=!!runners.locked;
+ useEffect(()=>{
+   const review=(e:Event)=>{const url=(e as CustomEvent<string>).detail;if(locked||!url||!runner||!library)return;setRepo(url);setAdding(true)};
+   window.addEventListener("modvi-setup",review);return()=>window.removeEventListener("modvi-setup",review);
+ },[runner,library,locked]);
+
+ useEffect(()=>{document.documentElement.style.setProperty("--a",runners.active?.name==="Tequila"?"#ffd185":runners.active?.name==="LARP"?"#ffba72":runners.active?.name==="VODKA Continued"?"#bcafff":"#55e7cb")},[runners.active?.name]);
  async function inspect(doctor:boolean){
  setBusy(true);setReport("");
  try{setReport(await invoke<string>("keystone",{doctor}))}catch(e){setReport(String(e))}finally{setBusy(false)}
@@ -58,23 +63,25 @@ export default function App(){
  const [drop,setDrop]=useState<{path:string}>();
  useEffect(()=>{
    function paste(event:ClipboardEvent){
-    if(adding||!runner||!library||document.querySelector("dialog[open]")||(event.target instanceof HTMLElement&&event.target.closest("input,textarea,[contenteditable]")))return;
+    if(locked||adding||!runner||!library||document.querySelector("dialog[open]")||(event.target instanceof HTMLElement&&event.target.closest("input,textarea,[contenteditable]")))return;
     const url=event.clipboardData?.getData("text/plain").trim();
     if(!url||!githubSource(url))return;
     event.preventDefault();setRepo(url);setAdding(true)
    }
    window.addEventListener("paste",paste);
    return()=>window.removeEventListener("paste",paste)
- },[adding,runner,library]);
+ },[adding,runner,library,locked]);
  useEffect(()=>{if(!isTauri())return;const off=getCurrentWebview().onDragDropEvent(({payload})=>{
  if(payload.type!=="drop")return;
+ if(runners.open&&payload.paths.length===1){void runners.inspect(payload.paths[0]);return}
+ if(locked||(!adding&&document.querySelector("dialog[open]")))return;
  if(!runner||!library||payload.paths.length!==1){setError("Set up both folders and drop one package at a time.");return}
  setDrop({path:payload.paths[0]});setAdding(true)
- });return()=>{void off.then(fn=>fn())}},[runner,library,adding]); const [revision,bump]=useState(0);
+ });return()=>{void off.then(fn=>fn())}},[runner,library,adding,locked,runners.open]); const [revision,bump]=useState(0);
  const key=(e:Entry)=>JSON.stringify([runner,e.path]);
  const marked=(e:Entry)=>stars.includes(key(e));
  const [logical,group]=useState(pref("inventoryMode")==="logical");
- const grouped=page==="Inventory"&&logical&&!!runner&&!!library;
+ const grouped=!locked&&page==="Inventory"&&logical&&!!runner&&!!library;
  const all=demo&&!isTauri()?samples:entries;
  const rows=all.filter(e=>(page!=="Favorites"||marked(e))&&[label(e),e.kind,e.path,owner(e)].join(" ").toLowerCase().includes(query.toLowerCase()));
  const item=rows.find(e=>e.path===selected)??rows[0];
@@ -82,14 +89,16 @@ export default function App(){
  useEffect(()=>{
    let active=true;
    setEntries([]);setError("");setBusy(!!runner);
-   if(runner)invoke<Entry[]>("inventory",{runner,library:library||null}).then(r=>{if(active)scanned(r)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setBusy(false)});
+   if(runner&&runners.ready)loadEntries().then(r=>{if(active)scanned(r)}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setBusy(false)});
    return ()=>{active=false};
- },[runner,library]);
+ },[runner,library,locked,runners.ready]);
+ function loadEntries(){return locked?invoke<Entry[]>("runner_inventory",{runner}):invoke<Entry[]>("inventory",{runner,library:library||null})}
  function connect(isLib:boolean,path:string){
    save(isLib?"library":"runner",path);
    if(isLib)setLibrary(path);else setRunner(path);
  }
  async function choose(isLib:boolean){
+   if(!isLib){runners.show(true);return}
    if(!isTauri()){setError("Folder selection is available in the ModVI desktop app.");return}
    setBusy(true);setError("");
    try{
@@ -103,7 +112,7 @@ export default function App(){
  }
  async function refresh(){bump(v=>v+1);
    setBusy(true);setError("");
-   try{scanned(await invoke<Entry[]>("inventory",{runner,library:library||null}))}
+   try{scanned(await loadEntries())}
    catch(e){setError(String(e));setEntries([])}finally{setBusy(false)}
  }
  function star(e:Entry){const next=marked(e)?stars.filter(s=>s!==key(e)):[...stars,key(e)];setStars(next);save("stars",JSON.stringify(next));if(page==="Favorites")setFull(false)}
@@ -142,12 +151,12 @@ export default function App(){
    {showUpdater&&<dialog className="appUpdateDialog" aria-label="ModVI updates" role="dialog" ref={el=>{if(el&&!el.open)el.showModal()}} onClose={()=>openUpdater(false)}>
     <div className="line"><h2>Application updates</h2><button aria-label="Close updates" onClick={()=>openUpdater(false)}><X/></button></div>{appUpdates.panel}
    </dialog>}
-   <main><header><Gamepad2/> {runnerLabel}{["LARP","VODKA Continued"].includes(runnerLabel)?" · experimental":""} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
+   {runners.dialog}<main><header>{runners.button}{runner&&<span className="runnerMode">{runners.active?.offline?"Unavailable":locked?"Inventory only":runners.active?.mode==="Experimental"?"Experimental":""}</span>} <ChevronRight/> {page}<div className="push"/><small>{busy?"Working…":demo?(isTauri()?"No runner":"Sample library"):page==="Inventory"?"Local inventory":""}</small>
 
-   {inbox.button}<button className="primary" disabled={busy} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
-   {adding&&<AddMod repo={setupRepo} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop(undefined);setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
+   {inbox.button}<button className="primary" disabled={busy||locked} onClick={()=>{if(!runner||!library){navigate("Setup");setError("Choose both a library and runner folder to add mods.");return}setAdding(true)}}>+ Add mod</button></header>
+   {!locked&&adding&&<AddMod repo={setupRepo} runner={runner} library={library} drop={drop} close={()=>{setRepo("");setDrop(undefined);setAdding(false)}} refresh={async()=>{navigate("Library");await refresh()}}/>}
    {error&&<p role="alert">{error}</p>}
-   {page==="Updates"&&appUpdates.available&&!showUpdater&&appUpdates.panel} {page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
+   {page==="Updates"&&appUpdates.available&&!showUpdater&&appUpdates.panel} {locked&&["Library","Updates","Changes","Profiles","Frameworks"].includes(page)?<section className="setup"><h1>{runnerLabel}</h1><p>{!runners.ready?"Checking installation…":runners.active?.offline?"Reconnect this installation or choose another runner.":"Inventory only. Manage mods and frameworks in the launcher until deployment support is verified."}</p><button onClick={()=>navigate("Inventory")}>View inventory</button> <button onClick={()=>runners.show(true)}>Switch runner</button></section>:page==="Notifications"?inbox.panel:page==="Help"?<Guide/>:page==="Frameworks"?<section className="packages frameworksPage">
    <h1>Frameworks</h1>
    {runner?<Frameworks runner={runner} refreshInventory={refresh}/>:<aside className="frameworkCard"><div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span><div><h2>VISE</h2><p>Select a runner to check your installation.</p></div>
@@ -166,10 +175,10 @@ export default function App(){
     </div>
     {report&&<pre className="frameworkReport">{report}</pre>}
    </aside>
-   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&(isTauri()||runner&&library)))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Connect your setup</h1><p>Choose a runner and library to manage mods. You can review existing files in Inventory with only a runner selected.</p><button onClick={()=>navigate("Setup")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={connect} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
+   </section>:(["Updates","Changes","Profiles"].includes(page)||(page==="Library"&&(isTauri()||runner&&library)))? (runner&&library?<Packages page={page} key={runner+library} revision={revision} runner={runner} library={library} entries={entries} refresh={refresh}/>:<section className="setup"><h1>Connect your setup</h1><p>Choose a runner and library to manage mods. You can review existing files in Inventory with only a runner selected.</p><button onClick={()=>navigate("Setup")}>Choose folders</button></section>):(page==="Settings"||page==="Setup")?<SettingsPage locked={locked} discovered={runners.count} key={page} guide={page==="Setup"} go={navigate} runner={runner} library={library} runnerLabel={runnerLabel} count={entries.length} busy={busy} choose={choose} connect={(lib,p)=>{if(!lib&&p)void runners.detected(p);else connect(lib,p)}} auto={appUpdates.auto} schedule={appUpdates.schedule}/>:full&&item? <section className="detail">{panel}</section>:<>
    <div className="banner"><div className="eyebrow">{demo?(isTauri()?"INVENTORY":"DESIGN PREVIEW"):runnerLabel.toUpperCase()}</div><h1>{demo?(isTauri()?"Choose a runner":"Sample library"):"Local inventory"}</h1>
    <div>{all.length} {demo&&!isTauri()?"examples":all.length===1?"file":"files"}　 ·　 {all.filter(marked).length} favorites</div></div>
-   <div className="tools">{page==="Inventory"&&runner&&library&&<div className="switch">{["Physical","By mod"].map((v,j)=><button key={v} aria-pressed={logical===!!j} onClick={()=>{group(!!j);save("inventoryMode",j?"logical":"physical")}}>{v}</button>)}</div>}{page==="Inventory"&&!grouped&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
+   <div className="tools">{!locked&&page==="Inventory"&&runner&&library&&<div className="switch">{["Physical","By mod"].map((v,j)=><button key={v} aria-pressed={logical===!!j} onClick={()=>{group(!!j);save("inventoryMode",j?"logical":"physical")}}>{v}</button>)}</div>}{page==="Inventory"&&!grouped&&<button aria-pressed={false} onClick={()=>navigate("Favorites")}><Star/> Starred files</button>}{page==="Favorites"&&<button onClick={()=>navigate("Inventory")}>All files</button>}
    <div className="push"/>
    <label><Search/><input type="search" aria-label="Search" placeholder={demo?"Search library":"Find file or mod"} value={query} onChange={e=>{setQuery(e.target.value);select("")}}/>{query&&<button aria-label="Clear" onClick={()=>setQuery("")}><X/></button>}</label>
    {!grouped&&<div className="switch">{[["List",List],["Grid",LayoutGrid],["Table",Table2]].map(([v,Icon])=><button key={String(v)} aria-label={String(v)} title={String(v)} aria-pressed={view===v} onClick={()=>{setView(String(v));save("view",String(v))}}><Icon/></button>)}</div>}

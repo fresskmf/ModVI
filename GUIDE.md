@@ -6,6 +6,20 @@ Close VODKA and the game. If you already use ModVI, create and verify a library 
 
 Builds through 0.9.16.1 require a manual upgrade to a trusted release. The standalone executable shares preferences and library data. To stay standalone, download its replacement separately.
 
+## Register and switch runners
+
+In 0.9.31, click the runner name at the top left or open Settings → Runners → Manage runners. An existing connected runner is remembered automatically. Select **Add runner** on a discovered installation to register and switch. For a portable installation, choose its folder or drop the folder or executable into the runner dialog. Nothing launches or deploys when you switch.
+
+- **Managed** — Original VODKA. Continue using its normal launcher.
+- **Experimental** — Existing VODKA Continued and LARP integrations. Verify compatibility before making changes.
+- **Inventory only** — Tequila, unknown executables and ambiguous installations. Inspect supported files under mods, plugins and scripts. Use the launcher for installations, toggles and VISE. ModVI cannot yet interpret Tequila package ownership or enabled states. No missing directory is created.
+
+Scan again checks known AppData locations, Windows App Paths and matching uninstall records. A folder with linked deployment roots is refused. Open Detection details to name installations or check an optional public GitHub README. Folder and loader mentions are hints. They never authorize changes.
+
+Each registered folder has its own selection and runner-specific records in the shared library. Keep using the same library folder. Switching does not copy profiles, mods or settings. Forget shortcut removes an inactive bookmark only. If a drive is offline, reconnect it at its original path. A relocated folder gets separate history.
+
+At startup and on rescan, ModVI compares executable size and modification time and rechecks the detected runner type. A change in identity or support requires review. These checks do not prove version compatibility or executable authenticity.
+
 ## Connect a runner and library
 
 Open Settings → General → Open setup guide. Select detected VODKA or browse to the folder containing vodka.exe. Choose an empty folder outside the game and runner, or reopen the folder containing modvi.db. Disconnecting a folder leaves its files in place.

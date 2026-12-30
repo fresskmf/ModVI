@@ -1,6 +1,6 @@
 [package]
 name = "modvi"
-version = "0.9.30"
+version = "0.9.31"
 description = "ModVI desktop mod manager"
 authors = ["Chris"]
 edition = "2024"
@@ -39,6 +39,9 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
 
 [dev-dependencies]
 base64 = "0.22"

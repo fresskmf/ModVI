@@ -1,15 +1,9 @@
 mod app_update;
 mod github;
 mod ownership;
+mod runners;
 fn runner_name(path: &Path) -> Option<&'static str> {
-    [
-        ("vodka-continued.exe", "VODKA Continued"),
-        ("larp-launcher.exe", "LARP"),
-        ("vodka.exe", "VODKA"),
-    ]
-    .into_iter()
-    .find(|(file, _)| path.join(file).is_file())
-    .map(|(_, name)| name)
+    runners::writable(path)
 }
 #[tauri::command]
 fn discover_vodka(app: tauri::AppHandle) -> Option<PathBuf> {
@@ -140,6 +134,13 @@ fn scan_claims(
     if runner_name(root).is_none() {
         return Err("Select a supported runner folder.".into());
     }
+    scan_files(root, owners, claims)
+}
+fn scan_files(
+    root: &Path,
+    owners: &std::collections::BTreeMap<String, String>,
+    claims: &ownership::Claims,
+) -> Result<Vec<Entry>, String> {
     let mut items = vec![];
     for dir in ["mods", "plugins", "scripts"] {
         let base = root.join(dir);
@@ -217,7 +218,7 @@ fn database(folder: &Path) -> Result<Connection, String> {
         return Err("Restore the backup to a new folder in Settings first.".into());
     }
     for ancestor in resolved.ancestors() {
-        if runner_name(ancestor).is_some() {
+        if runners::known(ancestor) {
             return Err("Choose a library outside the runner installation.".into());
         }
     }
@@ -261,7 +262,7 @@ async fn choose_folder(app: tauri::AppHandle, library: bool) -> Result<Option<Pa
         .set_title(if library {
             "Choose an empty folder or ModVI library"
         } else {
-            "Select a supported runner folder"
+            "Select the runner installation folder"
         })
         .blocking_pick_folder()
     else {
@@ -270,8 +271,8 @@ async fn choose_folder(app: tauri::AppHandle, library: bool) -> Result<Option<Pa
     let path = folder.into_path().map_err(err)?;
     if library {
         database(&path)?;
-    } else if runner_name(&path).is_none() {
-        return Err("Choose a supported runner folder.".into());
+    } else {
+        runners::inspect_runner(path.clone()).await?;
     }
     Ok(Some(path))
 }
@@ -306,7 +307,7 @@ async fn inventory(runner: PathBuf, library: Option<PathBuf>) -> Result<Vec<Entr
 }
 
 fn inventory_folder(root: &Path, relative: &Path) -> Result<PathBuf, String> {
-    if runner_name(root).is_none() || !root.is_absolute() {
+    if !root.is_absolute() || runners::inspect(root.to_owned()).is_err() {
         return Err("Choose a runner first.".into());
     }
     let mut parts = relative.components();
@@ -396,6 +397,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             choose_folder,
             discover_vodka,
+            runners::inspect_runner,
+            runners::discover_runners,
+            runners::runner_inventory,
+            github::runner_readme,
             inventory,
             open_inventory_folder,
             install::inspect_local,
