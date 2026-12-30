@@ -42,7 +42,7 @@ export default function SharedLibrary({revision,filter,library,runners,current,m
    try{
      if(recover&&!await invoke<boolean>("approve",{question:"Recover the interrupted change on "+name(target)+"? Close the game and launcher first."}))return;
      await call(recover?"recover":"apply",recover?{target}:{...plan!.request,token:plan!.details.token});
-     say(name(target)+" · "+(recover?"Recovered":plan!.details.name+(plan!.request.remove?" removed":" installed. Verify loading in the launcher.")));
+     say(name(target)+" · "+(recover?"Recovered":plan!.details.name+(plan!.request.remove?" removed":" installed. Verify loading in game.")));
      if(target===current)await refresh();
    }catch(e){fail(String(e));return}
    finally{review(undefined);wait(false)}
@@ -86,7 +86,7 @@ export default function SharedLibrary({revision,filter,library,runners,current,m
     <p>{plan.request.remove?"Remove only the listed files, including settings.":"Saved files and tracked settings from "+name(plan.request.from)+". Live edits, version history and frameworks are excluded."}</p>
     <strong>{name(plan.request.target)}</strong><p>{plan.request.target}</p>
     <div className="sharedFiles">{plan.details.files.map(f=><code key={f}>{f}</code>)}</div>
-    <p>Compatibility and activation are unverified. Check loaders in the destination launcher. No existing files will be replaced.</p>
+    <p>Compatibility and activation are unverified. Check the destination’s framework files. No existing files will be replaced.</p>
     <label><input type="checkbox" checked={ok} onChange={e=>approve(e.target.checked)}/> I trust this package, backed up settings and closed the game and launchers.</label>
     <button className="wide primary" disabled={busy||!ok} onClick={()=>run(plan.request.target)}>{plan.request.remove?"Confirm removal":"Confirm installation"}</button>
    </dialog>}

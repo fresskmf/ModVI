@@ -127,7 +127,7 @@ pub(super) fn inspect(path: PathBuf) -> Result<Report, String> {
         signals.push("Multiple runner signatures".into())
     }
     if d.is_some_and(|d| d.name == "Tequila") {
-        signals.push("Manage VISE in Tequila".into())
+        signals.push("Manage VISE in ModVI Frameworks".into())
     }
     for f in ["README.md", "README.txt", "INSTALL.txt"] {
         let p = path.join(f);

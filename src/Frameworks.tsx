@@ -109,8 +109,15 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
  </aside>
 }
 
-type TequilaStatus={core:boolean;native:boolean;luau:boolean;vice:boolean;off:boolean};
+type TequilaStatus=Status&{blocked?:string;core:boolean;native:boolean;luau:boolean;vice:boolean;off:boolean};
 export function TequilaFrameworks({runner,compact,manage}:{runner:string;compact?:boolean;manage?:()=>void}){
+ const [working,busy]=useState(false),[report,show]=useState(""),[release,setRelease]=useState<{tag:string;body:string;newer:boolean}>();
+ async function install(){
+   busy(true);show("");
+   try{show(await invoke<string>("install_vise",{runner}))}
+   catch(e){show(String(e))}
+   finally{busy(false);recheck(n=>n+1)}
+ }
  const [status,set]=useState<TequilaStatus>(),[attempt,recheck]=useState(0),[error,fail]=useState(""),[stamp,checked]=useState("");
  useEffect(()=>{
    let live=true;
@@ -118,22 +125,33 @@ export function TequilaFrameworks({runner,compact,manage}:{runner:string;compact
    invoke<TequilaStatus>("framework_status",{runner}).then(s=>{if(live){set(s);checked(new Date().toLocaleTimeString())}}).catch(e=>{if(live)fail(String(e))});
    return()=>{live=false}
  },[runner,attempt]);
- const state=error?"Check failed":!status?"Checking…":status.off?"Proxy disabled":status.core?"Core detected":status.native?"Native only":"Not detected";
- if(compact)return <aside className="framework"><div className="frameworkRow"><Puzzle/><div><b>VISE</b><small>{state} · Managed by Tequila</small></div><button type="button" onClick={manage} aria-label="Check Tequila VISE"><ChevronRight/></button></div></aside>;
+ useEffect(()=>{
+   setRelease(undefined);
+   if(compact||!status||(!attempt&&localStorage.getItem("modvi.modChecks")==="off"))return;
+   let live=true;
+   checkRelease("https://github.com/letilav0/VISE",status.installed||"",false,!!attempt)
+    .then(r=>{if(live)setRelease({tag:r.tag_name,body:r.body?.trim()||"No release notes provided.",newer:r.relation==="newer"})}).catch(()=>{});
+   return()=>{live=false}
+ },[status,attempt,compact]);
+ const state=error?"Check failed":!status?"Checking…":status.off?"Proxy disabled":status.verified?"Verified "+status.installed:status.core?"Core detected":status.native?"Native only":"Not detected";
+ if(compact)return <aside className="framework"><div className="frameworkRow"><Puzzle/><div><b>VISE</b><small>{state} · Tequila</small></div><button type="button" onClick={manage} aria-label="Check Tequila VISE"><ChevronRight/></button></div></aside>;
  const flag=(value?:boolean)=>!status?"Unknown":value?"Detected":"Not detected";
  return <aside className="frameworkCard">
    <div className="frameworkHead">
     <span className="workIcon"><Puzzle/></span>
-    <div><div className="cardTitle"><h2>VISE</h2><small className="pill">{state}</small></div><p>Managed by Tequila · {runner}</p></div>
-    <button disabled={!status&&!error} onClick={()=>recheck(n=>n+1)}><RefreshCw/>Recheck</button>
+    <div><div className="cardTitle"><h2>VISE</h2><small className="pill">{state}</small></div><p>Tequila · {runner}</p></div>
+    <button className="primary" onClick={install} disabled={working||!status||!!status.blocked||status.off||(!status.verified&&status.missing.length!==status.total)||(status.verified&&!release?.newer)}>{working?"Preparing…":status?.verified?release?.newer?"Update VISE":"Installed":"Install VISE"}</button>
+    <button disabled={working||(!status&&!error)} onClick={()=>recheck(n=>n+1)}><RefreshCw/>Recheck</button>
    </div>
    <div className="frameworkFacts">
     <div><small>Classic · vise_core.dll</small><strong>{flag(status?.core)}</strong></div>
     <div><small>Native · vise_core.dll</small><strong>{flag(status?.native)}</strong></div>
     <div><small>Luau · vise-luau.asi</small><strong>{flag(status?.luau)}</strong></div>
    </div>
-   <p>In the Tequila launcher, open <b>Mods → Installed</b> and turn on <b>VISE</b>. Close the launcher, then select Recheck.</p>
-   <p>Native mods can be added without VISE. For scripts, also check the Luau plugin and active profile.</p>
+   <p>ModVI runs the official VISE installer beside <b>tequila.exe</b> without the trainer. The separate native folder stays untouched. Close the game and back up the runner before approving.</p>
+   {release&&<details><summary>VISE {release.tag} · Release notes</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{release.body}</p></details>}
+   {status?.blocked?<p role="alert">{status.blocked}</p>:status&&(status.off||(!status.verified&&status.missing.length!==status.total))&&<p>Review existing or disabled framework files before installing. ModVI cannot verify ownership.</p>}
+   {report&&<p role="status" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report}</p>}
    {error?<p role="alert">{error}</p>:status&&<small role="status">Checked {stamp} · ViceHook DLL {status.vice?"present":"not detected"}. File checks cannot confirm activation.</small>}
  </aside>
 }

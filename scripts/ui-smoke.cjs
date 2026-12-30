@@ -16,6 +16,7 @@ await p.addInitScript(()=>{
  if(cmd==="plugin:event|listen"&&args.event==="tauri://drag-drop")window.sendDrop=window.handlers[args.handler-1];
  if(cmd.startsWith("plugin:"))return 1;
  if(cmd==="drop_package"){window.dropCount=(window.dropCount||0)+1;cmd="inspect_local"}
+ if(cmd==="install_vise"){window.setupTarget=args.runner;return "Canceled."}
  if(args?.runner==="Test Tequila"&&cmd==="framework_status")return {core:!!window.core,native:false,luau:false,vice:false,off:false,total:1,verified:false,installed:"",missing:window.core?[]:["vise_core.dll"]};
  if(args?.runner==="Test Tequila"&&cmd==="inspect_local")return {token:42,runner:args.runner,shared:[],kept:[],receipt:{source:"Garage.zip",files:["Garage.dll"],bytes:8},manifest:{analysis:{reason:"Native mod",installers:[]},prefix:"",root:"",items:{"Garage.dll":{kind:"Plugin",destination:"Garage.dll",selectable:true}}}};
  if(cmd==="github_release")return {tag_name:"v1",assets:[{id:7,size:12,name:"Demo.zip"}]};
@@ -286,8 +287,10 @@ await p.getByLabel(/I trust this package/).check();
 assert(await installNative.isEnabled());
 await p.locator("dialog").getByRole("button",{name:"Close",exact:true}).click();
 await nav("Frameworks");
-await p.getByText("Mods → Installed").waitFor();
-assert.equal(await p.getByRole("button",{name:"Install VISE"}).count(),0);
+await click("Install VISE");
+await p.getByText("Canceled.",{exact:true}).waitFor();
+assert.equal(await p.evaluate(()=>window.setupTarget),"Test Tequila");
+assert.equal(await p.getByRole("button",{name:"Install VISE"}).count(),1);
 await p.evaluate(()=>window.core=true);
 await click("Recheck");
 await p.getByText("Core detected").waitFor();

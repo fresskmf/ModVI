@@ -214,6 +214,13 @@ pub async fn install_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
  let _guard=lock(&parent)?;
  let dest=runner.to_str().ok_or("Unsupported runner path")?;
  if !runner.is_absolute()||dest.starts_with("\\\\")||dest.contains(['"','%', '!', '&','|','^','<','>','\r','\n']){return Err("Choose a local Windows runner folder without shell punctuation.".into())}
+ let tequila=crate::runners::is_tequila(&runner);
+ let validate=|| -> Result<()> {
+    if tequila {crate::install::manage::shared::tequila_vise_target(&runner)}
+    else if crate::runner_name(&runner).is_some(){Ok(())}
+    else {Err("Runner changed or unsupported. Reconnect the runner.".into())}
+ };
+ validate()?;
  let (source,asset)=dependency_zip("vise")?;
  let tag=source.split(" · ").nth(1).ok_or("Missing VISE version")?;
  if current(&runner,tag)?{return Ok(format!("{source} · Already installed and verified. No changes."))}
@@ -225,13 +232,15 @@ pub async fn install_vise(app: AppHandle, runner: PathBuf) -> Result<String> {
  let folder=reusable(&parent,&sha,files)?;
  let _manage=crate::install::manage::LOCK.try_lock().map_err(|_|"A mod operation is running. Retry after it finishes.")?;
  if current(&runner,tag)?{return Ok(format!("{source} · Already installed."))}
+ validate()?;
+ if tequila && runner.canonicalize().map_err(err)?.to_string_lossy().to_lowercase()!=normalized {return Err("Runner folder changed.".into())}
  let output=run_setup(&folder,dest,false)?;
  let message=format!("{}\n{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));
  let code=output.status.code().unwrap_or(-1);
  let log=parent.join(format!("vise-result-{:x}.log",Sha256::digest(normalized.as_bytes())));
  let saved=fs::write(&log,format!("{source}\nExit {code}\n{message}")).is_ok();
  let ok=output.status.success()&&required().iter().all(|f|fs::read(folder.join(f)).is_ok_and(|expected|fs::read(runner.join(f)).is_ok_and(|b|b==expected)));
- if ok{
+ if ok && (!tequila || metadata(&runner)==(tag.to_string(),true)){
  fs::write(receipt,json!({"source":source,"digest":sha}).to_string()).map_err(err)?;
  return Ok(format!("{source} · Core files verified. Setup retained at {}",folder.display()))
  }
@@ -374,6 +383,12 @@ mod tests {
         assert!(current(root, "v1.1.0")?);
         assert!(current(root, "v1.2.0").is_ok_and(|done| !done));
         assert!(current(root, "v1.0.0").is_err());
+        fs::rename(root.join("vodka.exe"), root.join("tequila.exe")).unwrap();
+        fs::write(root.join("tequila-portable.txt"), []).unwrap();
+        assert!(current(root, "v1.1.0")?);
+        fs::write(root.join("xinput1_4.dll.off"), []).unwrap();
+        assert!(current(root, "v1.1.0").is_err());
+        fs::remove_file(root.join("xinput1_4.dll.off")).unwrap();
         fs::write(root.join("vise_core.dll"), b"edit").unwrap();
         assert!(current(root, "v1.1.0").is_err());
         Ok(())

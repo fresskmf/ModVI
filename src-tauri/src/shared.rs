@@ -54,7 +54,7 @@ fn marketplace(root: &Path) -> Result<BTreeSet<String>> {
     if root
         .ancestors()
         .any(|dir| dir.join("game_scarlett_master.exe").exists())
-        || !plain(&root.join("tequila-launcher.exe"))
+        || !plain(&root.join("tequila.exe"))
         || ![
             "tequila-portable.txt",
             "vodka-portable.txt",
@@ -64,7 +64,7 @@ fn marketplace(root: &Path) -> Result<BTreeSet<String>> {
         .any(|n| plain(&root.join(n)))
     {
         return Err(
-            "Select the portable Tequila launcher folder. Its ownership location is unverified."
+            "Select the portable Tequila runner folder. Its ownership location is unverified."
                 .into(),
         );
     }
@@ -96,6 +96,38 @@ fn marketplace(root: &Path) -> Result<BTreeSet<String>> {
     }
     Ok(claims)
 }
+
+pub(crate) fn tequila_vise_target(root: &Path) -> Result<()> {
+    if !tequila(root) || !root.is_absolute() {
+        return Err("Select a verified Tequila runner folder.".into());
+    }
+    let claims = marketplace(root)?;
+    for rel in [
+        "vise_core.dll",
+        "xinput1_4.dll",
+        "ViceHook.dll",
+        "vise.ini",
+        "vise-bundle.json",
+        ".vise-install-manifest.json",
+        "plugins/vise-luau.asi",
+        "plugins/vise-mnk.asi",
+        "plugins/vise-vfs.asi",
+        "plugins/vise-textures.asi",
+    ] {
+        if claims.contains(&rel.to_lowercase()) {
+            return Err(format!(
+                "Another installation manages {rel}. Review ownership before installing."
+            ));
+        }
+        if checked(root, rel)? && !plain(&root.join(rel)) {
+            return Err(format!("Invalid VISE file: {rel}"));
+        }
+    }
+    for dir in ["profiles", "scripts", "plugins", "mods", "licenses", "docs"] {
+        checked(root, dir)?;
+    }
+    Ok(())
+}
 fn checked(root: &Path, rel: &str) -> Result<bool> {
     if !safe_relative(rel) {
         return Err("Invalid relative destination".into());
@@ -126,7 +158,7 @@ fn checks(root: &Path, m: &Mod, remove: bool) -> Result<()> {
         BTreeSet::new()
     };
     if teq && !remove && std::env::var_os("LARP_MODS_DIR").is_some_and(|x| !x.is_empty()) {
-        return Err("Custom Tequila mod root configured. Check in launcher.".into());
+        return Err("Custom Tequila mod root configured. Review the configured path.".into());
     }
     for (k, h) in &m.files {
         let rel = analysis::location(k);
@@ -167,11 +199,11 @@ fn checks(root: &Path, m: &Mod, remove: bool) -> Result<()> {
                 && (k.starts_with(':') || m.manifest.analysis.requires_vise)
                 && !plain(&root.join("vise_core.dll"))
             {
-                return Err("Enable VISE in Tequila first, then refresh.".into());
+                return Err("Install VISE in Frameworks for Tequila, then refresh.".into());
             }
             if !remove && k.starts_with(":scripts/") && !plain(&root.join("plugins/vise-luau.asi"))
             {
-                return Err("Enable Tequila’s Luau plugin first.".into());
+                return Err("Check the Luau plugin in Frameworks first.".into());
             }
             for dir in [
                 "mods/disabled",
@@ -485,6 +517,22 @@ pub async fn shared_library(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn standalone_vise_target() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::write(root.join("tequila.exe"), []).unwrap();
+        assert!(tequila_vise_target(root).is_err());
+        fs::write(root.join("tequila-portable.txt"), []).unwrap();
+        tequila_vise_target(root).unwrap();
+        assert!(crate::runner_name(root).is_none());
+        fs::write(
+            root.join("marketplace-installed.json"),
+            json!({"version":1,"mods":[{"files":[{"path":"plugins/VISE-Luau.asi"}]}]}).to_string(),
+        )
+        .unwrap();
+        assert!(tequila_vise_target(root).is_err());
+    }
     #[test]
     fn direct_tequila_install() {
         let tmp = tempfile::tempdir().unwrap();

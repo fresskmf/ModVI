@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.34 — Direct VISE setup for portable Tequila
+
+- Install or update VISE in Frameworks or during import review. Confirm the runner root and official release before setup. No game launcher is required.
+- Check release notes, marketplace claims and core file hashes. The separate native folder remains detection only. Back up your runner first.
+
 ## 0.9.33 — Tequila imports, framework checks and Library filters
 
 - Filter managed mods by any registered runner. The top-left selector still controls where Add mod installs files.

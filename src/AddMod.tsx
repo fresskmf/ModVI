@@ -144,7 +144,7 @@ export default function AddMod({tequila,repo,drop,runner,library,close,refresh}:
    await invoke("install_collection",{runner,library,link:"https://github.com/"+catalog.repo,revision:catalog.commit,ids,expected});
    await refresh();close()
  })} catalog={catalog} back={()=>setCatalog(undefined)}/>:setupPath?<><h3>Publisher setup</h3><p>{result}</p><p>Keep this folder for the publisher’s undo tool. Verify again in Library after setup exits. ModVI does not control external changes.</p><code>{setupPath}</code><button onClick={dismiss}>Close</button></>:done?<><h3><CheckCircle2/> {done.source}</h3><Files receipt={done}/>
- <p>{done.files.some(f=>f.startsWith(":scripts/"))?"Check VISE, vise-luau.asi and the script in your active profile.":done.files.some(f=>f.startsWith(":plugins/"))?"Check your plugin loader.":"Check the native mod switches in the launcher."} In-game loading is still unverified.</p>
+ <p>{done.files.some(f=>f.startsWith(":scripts/"))?"Check VISE, vise-luau.asi and the script in your active profile.":done.files.some(f=>f.startsWith(":plugins/"))?"Check your plugin loader.":"Check the runner’s native mod settings."} In-game loading is still unverified.</p>
  <button className="primary wide" onClick={dismiss}>Back to library</button></>:
  records?<>{!records.length&&<p>No recorded installs for this runner folder.</p>}
  {records.map(r=><details key={r.id}><summary>{r.receipt.source} · {r.complete?"Files verified at install":"Interrupted — check files"}</summary><Files receipt={r.receipt}/></details>)}
@@ -157,7 +157,7 @@ export default function AddMod({tequila,repo,drop,runner,library,close,refresh}:
  {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{needLoader?"Choose a folder in Dependencies. The paths below are provisional.":analysis.reason}</p>
  {!analysis.external_only&&!asi&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.directories?.length?analysis.directories.join(" + "):analysis.script?"scripts":analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
  {!tequila&&analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
- {tequila&&analysis.installers.length>0&&<p role="alert">Publisher setup packages are unsupported on Tequila. Use its launcher.</p>}{!tequila&&analysis.external_only&&<p>{Object.keys(preview.manifest.items).length.toLocaleString()} package files · No direct deployment to the runner</p>}
+ {tequila&&analysis.installers.length>0&&<p role="alert">Publisher setup packages are unsupported on Tequila.</p>}{!tequila&&analysis.external_only&&<p>{Object.keys(preview.manifest.items).length.toLocaleString()} package files · No direct deployment to the runner</p>}
  {!tequila&&analysis.installers.length>0&&!analysis.external_only&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
  {analysis.plugin&&!asi&&<p>Check release notes for obsolete files from earlier versions. Untracked files are never deleted automatically.</p>}
  </aside>}

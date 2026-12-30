@@ -561,11 +561,14 @@ pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
                 .is_ok_and(|m| m.is_file() && !crate::install::linked(&m))
         };
         let core = present("vise_core.dll");
+        let (installed, verified) = vise::metadata(&runner);
+        let blocked = crate::install::manage::shared::tequila_vise_target(&runner).err();
+        let missing = crate::install::extras::presence(&runner);
         let native = std::fs::symlink_metadata(runner.join("native"))
             .is_ok_and(|m| m.is_dir() && !crate::install::linked(&m))
             && present("native/vise_core.dll");
         return Ok(
-            serde_json::json!({"installed":"","verified":false,"fingerprint":"","missing":if core{vec![]}else{vec!["vise_core.dll"]},"total":1,"core":core,"native":native,"dependents":[],"luau":present("plugins/vise-luau.asi"),"vice":present("ViceHook.dll"),"off":present("xinput1_4.dll.off")||present("xinput1_4.dll.disabled")}),
+            serde_json::json!({"installed":installed,"verified":verified,"blocked":blocked,"fingerprint":"","missing":missing,"total":3,"core":core,"native":native,"dependents":[],"luau":present("plugins/vise-luau.asi"),"vice":present("ViceHook.dll"),"off":present("xinput1_4.dll.off")||present("xinput1_4.dll.disabled")}),
         );
     }
     if crate::runner_name(&runner).is_none() {

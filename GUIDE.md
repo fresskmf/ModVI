@@ -12,7 +12,7 @@ Starting in 0.9.33, Library shows **All runners** and an **only** filter for eac
 
 Select portable Tequila, then use **Add mod** to inspect a single local package, folder, loose file or GitHub release. Native packages can install without VISE. Use **All runners** to copy a saved version instead. **Tequila only** shows ModVI-managed packages on Tequila. Use Inventory to inspect external files.
 
-Open **Frameworks** to check Classic and Native VISE core files, ViceHook and the Luau plugin. In Tequila, use **Mods → Installed → VISE** for installation. Close the launcher and select **Recheck**. If checking from an import preview, return to the import to rebuild its checks. File detection does not prove that a plugin is loaded.
+Open **Frameworks** to check Classic and Native VISE core files, ViceHook and the Luau plugin. For portable Tequila, close the game, back up the runner, then choose **Install VISE** in ModVI. Confirm the version and directory containing tequila.exe. ModVI verifies the official bundle and runs its installer without the trainer. No game launcher is required. It targets the runner root only. The separate native folder is detection only. Select **Recheck** to refresh release notes and check for updates. Review disabled proxies, marketplace conflicts or unverified existing files before retrying. If checking from an import preview, return to the import to rebuild its checks. File detection does not prove that a plugin is loaded.
 
 Tequila direct imports use the same ownership checks and recovery journal as transfers. Existing files, publisher setups and direct collection installation are unsupported. **Remove copy** removes only an unchanged ModVI installation and its tracked settings after approval. Tequila controls its framework, activation and updates.
 
@@ -24,7 +24,7 @@ With multiple registered installations, Library opens on **All runners**. Select
 2. Select **Install on** beside a runner. Review the destination, version and files. The transfer uses verified library content, including tracked settings. It does not fetch another ZIP, clone profiles, transfer version history or install frameworks.
 3. Close the game and launchers, back up settings, and approve this destination. Repeat for another installation if desired. **Installed** means the saved file hashes match. Verify activation and compatibility separately in the destination launcher.
 
-Copies on managed runners can be managed independently. For portable Tequila, use **Remove copy** to review removal of unchanged ModVI transfers and their tracked settings. Other Tequila packages, updates, activation and VISE remain under launcher control. The transfer never writes the marketplace manifest. A matching external file, missing loader, unsupported layout, unresolved settings change or protected path can block a transfer. Resolve the warning before retrying. Use Recover after an interrupted change.
+Copies on managed runners can be managed independently. For portable Tequila, use **Remove copy** to review removal of unchanged ModVI transfers and their tracked settings. Activation and other externally installed packages remain outside ModVI’s transfer controls. The transfer never writes the marketplace manifest. A matching external file, missing loader, unsupported layout, unresolved settings change or protected path can block a transfer. Resolve the warning before retrying. Use Recover after an interrupted change.
 
 ## Register and switch runners
 
@@ -32,7 +32,7 @@ In 0.9.31, click the runner name at the top left or open Settings → Runners �
 
 - **Managed** — Original VODKA. Continue using its normal launcher.
 - **Experimental** — Existing VODKA Continued and LARP integrations. Verify compatibility before making changes.
-- **Direct imports** — Portable Tequila accepts eligible single packages and saved mods from All runners. Verify the launcher folder and enable VISE there before transferring dependent plugins or scripts.
+- **Direct imports** — Portable Tequila accepts eligible single packages and saved mods from All runners. Verify the runner folder and use Frameworks to install VISE before transferring dependent plugins or scripts.
 - **Inventory only** — Unknown executables and ambiguous installations. Inspect supported files under mods, plugins and scripts.
 
 Scan again checks known AppData locations, Windows App Paths and matching uninstall records. A folder with linked deployment roots is refused. Open Detection details to name installations or check an optional public GitHub README. Folder and loader mentions are hints. They never authorize changes.
