@@ -8,10 +8,10 @@ type Mod={path:string;id:string;name:string;group:string;version:string;source:s
 type Snapshot={rows:Mod[];errors:{path:string;message:string;recovery?:boolean}[];matches:{path:string;group:string}[]};
 type Plan={token:string;name:string;version:string;source:string;files:string[]};
 type Request={from:string;target:string;id:string;remove:boolean};
-type Props={library:string;runners:Saved[];current:string;manage:()=>void;open:(id:string)=>void;refresh:()=>Promise<void>};
+type Props={revision:number;filter:string;library:string;runners:Saved[];current:string;manage:()=>void;open:(id:string)=>void;refresh:()=>Promise<void>};
 const label=(r:Saved)=>r.alias||r.name;
 const available=(r:Saved)=>!r.offline&&!r.review&&(r.mode!=="Inventory only"||r.name==="Tequila");
-export default function SharedLibrary({library,runners,current,manage,open,refresh}:Props){
+export default function SharedLibrary({revision,filter,library,runners,current,manage,open,refresh}:Props){
  const [data,set]=useState<Snapshot>({rows:[],errors:[],matches:[]});
  const [query,search]=useState(""),[expanded,expand]=useState(""),[error,fail]=useState(""),[notice,say]=useState("");
  const [busy,wait]=useState(false),[serial,rescan]=useState(0);
@@ -26,9 +26,9 @@ export default function SharedLibrary({library,runners,current,manage,open,refre
    wait(true);fail("");review(undefined);pick({});
    call<Snapshot>("list",null).then(d=>{if(live)set(d)}).catch(e=>{if(live){fail(String(e));set({rows:[],errors:[],matches:[]})}}).finally(()=>{if(live)wait(false)});
    return()=>{live=false}
- },[library,key,serial]);
+ },[library,key,serial,revision]);
  const groups=new Map<string,Mod[]>();
- for(const row of data.rows){const list=groups.get(row.group)||[];list.push(row);groups.set(row.group,list)}
+ for(const row of data.rows){if(filter&&row.path!==filter)continue;const list=groups.get(row.group)||[];list.push(row);groups.set(row.group,list)}
  const shown=[...groups.entries()].filter(([,mods])=>mods.some(m=>[m.name,m.source,name(m.path)].join(" ").toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>a[1][0].name.localeCompare(b[1][0].name));
  async function preview(m:Mod,r:Saved,remove=false){
    const request={from:m.path,id:m.id,target:r.path,remove};
@@ -54,7 +54,7 @@ export default function SharedLibrary({library,runners,current,manage,open,refre
    {notice&&<p role="status">{notice}</p>}
    {data.errors.map(e=><aside key={e.path} className="workCard">{name(e.path)} · {e.message} {e.recovery&&<button disabled={busy} onClick={()=>run(e.path,true)}>Recover</button>}</aside>)}
    {busy&&<progress/>}
-   {!shown.length&&!busy&&<p>{query?"No matching mods.":"No saved mods found for these installations. Open a managed runner’s Library to import existing records."}</p>}
+   {!shown.length&&!busy&&<p>{query?"No matching mods.":filter?"No ModVI packages installed on "+name(filter)+". Choose All runners to copy a saved mod, or open Inventory for external files.":"No saved mods found for these installations. Open a managed runner’s Library to import existing records."}</p>}
    {shown.map(([group,mods])=>{
      const m=mods[picks[group]||0]||mods[0],active=expanded===group;
      return <article className="sharedCard" key={group}>

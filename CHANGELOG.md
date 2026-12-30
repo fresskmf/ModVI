@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.33 — Tequila imports, framework checks and Library filters
+
+- Filter managed mods by any registered runner. The top-left selector still controls where Add mod installs files.
+- Import eligible single packages directly into portable Tequila. Native mods can install without VISE. Close the launcher and game before approving.
+- Check Classic and Native VISE files and Luau in Frameworks or inside the importer. Install and manage VISE through Tequila.
+
 ## 0.9.32 — One mod library across runners
 
 - Compare saved mod versions and file status across registered installations. Review and install a saved package on another supported runner without downloading it again.

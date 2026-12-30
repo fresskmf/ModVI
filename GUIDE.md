@@ -6,9 +6,19 @@ Close VODKA and the game. If you already use ModVI, create and verify a library 
 
 Builds through 0.9.16.1 require a manual upgrade to a trusted release. The standalone executable shares preferences and library data. To stay standalone, download its replacement separately.
 
+## Filter the Library and add mods to Tequila
+
+Starting in 0.9.33, Library shows **All runners** and an **only** filter for each registered installation. These filters change the list. The top-left runner selector sets the destination for **Add mod**, pasted links and dropped files. Check the destination path before approving.
+
+Select portable Tequila, then use **Add mod** to inspect a single local package, folder, loose file or GitHub release. Native packages can install without VISE. Use **All runners** to copy a saved version instead. **Tequila only** shows ModVI-managed packages on Tequila. Use Inventory to inspect external files.
+
+Open **Frameworks** to check Classic and Native VISE core files, ViceHook and the Luau plugin. In Tequila, use **Mods → Installed → VISE** for installation. Close the launcher and select **Recheck**. If checking from an import preview, return to the import to rebuild its checks. File detection does not prove that a plugin is loaded.
+
+Tequila direct imports use the same ownership checks and recovery journal as transfers. Existing files, publisher setups and direct collection installation are unsupported. **Remove copy** removes only an unchanged ModVI installation and its tracked settings after approval. Tequila controls its framework, activation and updates.
+
 ## Install an existing mod on another runner
 
-With multiple registered installations, Library opens on **All runners**. Use the runner-only tab for the active managed setup. Switching to Tequila keeps the shared library accessible. A mod can have different saved versions and settings on each runner.
+With multiple registered installations, Library opens on **All runners**. Select any registered runner to filter managed installations. Switching to Tequila keeps the shared library accessible. A mod can have different saved versions and settings on each runner.
 
 1. Expand a mod to see each destination. Choose a source under **Use saved package**. The list groups managed records by collection component, GitHub repository or local package name and runtime filenames. Similar names on disk alone cannot establish ownership.
 2. Select **Install on** beside a runner. Review the destination, version and files. The transfer uses verified library content, including tracked settings. It does not fetch another ZIP, clone profiles, transfer version history or install frameworks.
@@ -22,7 +32,7 @@ In 0.9.31, click the runner name at the top left or open Settings → Runners �
 
 - **Managed** — Original VODKA. Continue using its normal launcher.
 - **Experimental** — Existing VODKA Continued and LARP integrations. Verify compatibility before making changes.
-- **Library transfers** — Portable Tequila accepts eligible saved mods from All runners. Verify the launcher folder and enable VISE there before transferring dependent plugins or scripts.
+- **Direct imports** — Portable Tequila accepts eligible single packages and saved mods from All runners. Verify the launcher folder and enable VISE there before transferring dependent plugins or scripts.
 - **Inventory only** — Unknown executables and ambiguous installations. Inspect supported files under mods, plugins and scripts.
 
 Scan again checks known AppData locations, Windows App Paths and matching uninstall records. A folder with linked deployment roots is refused. Open Detection details to name installations or check an optional public GitHub README. Folder and loader mentions are hints. They never authorize changes.

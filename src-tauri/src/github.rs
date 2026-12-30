@@ -555,6 +555,19 @@ pub async fn zip_link(
 
 #[tauri::command]
 pub fn framework_status(runner: PathBuf) -> Result<serde_json::Value> {
+    if crate::runners::is_tequila(&runner) {
+        let present = |p: &str| {
+            std::fs::symlink_metadata(runner.join(p))
+                .is_ok_and(|m| m.is_file() && !crate::install::linked(&m))
+        };
+        let core = present("vise_core.dll");
+        let native = std::fs::symlink_metadata(runner.join("native"))
+            .is_ok_and(|m| m.is_dir() && !crate::install::linked(&m))
+            && present("native/vise_core.dll");
+        return Ok(
+            serde_json::json!({"installed":"","verified":false,"fingerprint":"","missing":if core{vec![]}else{vec!["vise_core.dll"]},"total":1,"core":core,"native":native,"dependents":[],"luau":present("plugins/vise-luau.asi"),"vice":present("ViceHook.dll"),"off":present("xinput1_4.dll.off")||present("xinput1_4.dll.disabled")}),
+        );
+    }
     if crate::runner_name(&runner).is_none() {
         return Err("Select a supported runner folder.".into());
     }

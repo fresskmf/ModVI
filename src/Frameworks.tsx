@@ -108,3 +108,32 @@ export default function Frameworks({runner,compact,manage,updates,refreshInvento
   {feedback}
  </aside>
 }
+
+type TequilaStatus={core:boolean;native:boolean;luau:boolean;vice:boolean;off:boolean};
+export function TequilaFrameworks({runner,compact,manage}:{runner:string;compact?:boolean;manage?:()=>void}){
+ const [status,set]=useState<TequilaStatus>(),[attempt,recheck]=useState(0),[error,fail]=useState(""),[stamp,checked]=useState("");
+ useEffect(()=>{
+   let live=true;
+   set(undefined);fail("");checked("");
+   invoke<TequilaStatus>("framework_status",{runner}).then(s=>{if(live){set(s);checked(new Date().toLocaleTimeString())}}).catch(e=>{if(live)fail(String(e))});
+   return()=>{live=false}
+ },[runner,attempt]);
+ const state=error?"Check failed":!status?"Checking…":status.off?"Proxy disabled":status.core?"Core detected":status.native?"Native only":"Not detected";
+ if(compact)return <aside className="framework"><div className="frameworkRow"><Puzzle/><div><b>VISE</b><small>{state} · Managed by Tequila</small></div><button type="button" onClick={manage} aria-label="Check Tequila VISE"><ChevronRight/></button></div></aside>;
+ const flag=(value?:boolean)=>!status?"Unknown":value?"Detected":"Not detected";
+ return <aside className="frameworkCard">
+   <div className="frameworkHead">
+    <span className="workIcon"><Puzzle/></span>
+    <div><div className="cardTitle"><h2>VISE</h2><small className="pill">{state}</small></div><p>Managed by Tequila · {runner}</p></div>
+    <button disabled={!status&&!error} onClick={()=>recheck(n=>n+1)}><RefreshCw/>Recheck</button>
+   </div>
+   <div className="frameworkFacts">
+    <div><small>Classic · vise_core.dll</small><strong>{flag(status?.core)}</strong></div>
+    <div><small>Native · vise_core.dll</small><strong>{flag(status?.native)}</strong></div>
+    <div><small>Luau · vise-luau.asi</small><strong>{flag(status?.luau)}</strong></div>
+   </div>
+   <p>In the Tequila launcher, open <b>Mods → Installed</b> and turn on <b>VISE</b>. Close the launcher, then select Recheck.</p>
+   <p>Native mods can be added without VISE. For scripts, also check the Luau plugin and active profile.</p>
+   {error?<p role="alert">{error}</p>:status&&<small role="status">Checked {stamp} · ViceHook DLL {status.vice?"present":"not detected"}. File checks cannot confirm activation.</small>}
+ </aside>
+}

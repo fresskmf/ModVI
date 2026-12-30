@@ -5,12 +5,12 @@ import "./AddMod.css";
 import {destination,Deployment,type Manifest,type Plan} from "./Manifest";
 import Dependencies from "./Dependencies";
 import Collection,{type Catalog} from "./Collection";
-import Frameworks from "./Frameworks";
+import Frameworks,{TequilaFrameworks} from "./Frameworks";
 
 type Receipt = {source:string; files:string[]; bytes:number};
 type Preview = {update?:{source:string;previous:Record<string,string>};conflict?:string;manifest:Manifest;shared:string[];kept:{path:string;current:string;defaults:string}[];token:number; receipt:Receipt; runner:string};
 type RecordRow = {id:number; receipt:Receipt; complete:boolean};
-type Props = {repo:string;drop?:{path:string};runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
+type Props = {tequila?:boolean;repo:string;drop?:{path:string};runner:string; library:string; close:()=>void; refresh:()=>Promise<void>};
 type Asset={id:number;name:string;size:number;digest:string|null};
 type Release={tag_name:string;prerelease:boolean;assets:Asset[]};
 
@@ -20,7 +20,8 @@ function Files({receipt}:{receipt:Receipt}) {
 }
 
 export const githubSource=(url:string)=>/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\/releases\/(?:tag|download)\/[^\s?#]+)?\/?$/i.test(url);
-export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
+export default function AddMod({tequila,repo,drop,runner,library,close,refresh}:Props){
+ const Framework=tequila?TequilaFrameworks:Frameworks;
  const dialog=useRef<HTMLDialogElement>(null);
  const [preview,setPreview]=useState<Preview>();
  const [records,setRecords]=useState<RecordRow[]>();
@@ -31,7 +32,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  const [vise,showVise]=useState(false),[checks,refreshChecks]=useState(0);
  const scroll=useRef(0);
  const frameworks=()=>{scroll.current=dialog.current?.scrollTop||0;showVise(true);dialog.current?.scrollTo(0,0)};
- function resume(){showVise(false);refreshChecks(v=>v+1);requestAnimationFrame(()=>dialog.current?.scrollTo(0,scroll.current))}
+ function resume(){showVise(false);if(tequila&&preview&&!dirty)remap(preview.manifest);refreshChecks(v=>v+1);requestAnimationFrame(()=>dialog.current?.scrollTo(0,scroll.current))}
  const asi=preview?.manifest.analysis?.loose_asi;
  const needLoader=!!asi&&!preview?.manifest.analysis?.loader;
  function remap(plan:Plan,loader=preview?.manifest.analysis?.loader||""){void run("Rechecking destinations…",async()=>setPreview(await invoke<Preview>("remap",{token:preview?.token,loader,...plan})))}
@@ -54,7 +55,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  const preference="modvi.method."+preview?.receipt.source.split(" · ")[0];
  useEffect(()=>{
    const saved=localStorage.getItem(preference);
-   select(analysis?.external_only||saved!=="managed"?analysis?.installers[0]||"":"");
+   select(tequila?"":analysis?.external_only||saved!=="managed"?analysis?.installers[0]||"":"");
  },[preview]);
  const [result,report]=useState("");
  function stage(launch:boolean){
@@ -111,7 +112,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
    void run("Looking up public releases…",async()=>{
      if(zip){setPreview(await invoke<Preview>("zip_link",{runner,library,link:url}));return}
      let next:Release|undefined;
-     if(!url.includes("/releases/")){
+     if(!tequila&&!url.includes("/releases/")){
        try{
          const found=await invoke<Catalog|null>("collection_catalog",{link:url,runner});
          if(found){setCatalog(found);return}
@@ -137,7 +138,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  <div className="line"><h2 id="mod-title">{vise?"VISE settings":done?"Files verified":records?"Install history":preview?"Review installation":"Add mod"}</h2>
  <button aria-label="Close" disabled={!!busy} onClick={vise?resume:dismiss}><X/></button></div>
  {busy&&<p role="status">{busy}<progress/></p>}{error&&<p role="alert">{error}</p>}
- {vise&&<div className="inlineFramework"><button onClick={resume}>← Back to import</button><Frameworks runner={runner}/></div>}
+ {vise&&<div className="inlineFramework"><button onClick={resume}>← Back to import</button><Framework runner={runner}/></div>}
  <fieldset disabled={!!busy||vise} hidden={vise}>
  {catalog?<Collection runner={runner} library={library} install={(ids,expected)=>void run("Verifying selected files and installing…",async()=>{
    await invoke("install_collection",{runner,library,link:"https://github.com/"+catalog.repo,revision:catalog.commit,ids,expected});
@@ -151,13 +152,13 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  preview?<><div className="importSource"><h3>{preview.receipt.source}</h3><code>{runner}</code></div>
  <div className="importGrid"><div className="importChecks">
  <Dependencies source={preview.receipt.source} manifest={preview.manifest} runner={runner} refreshId={checks} chooseLoader={asi&&!dirty&&!busy&&!vise?(loader)=>remap(preview.manifest,loader):undefined}/>
- {(analysis?.requires_vise||asi)&&<button className="viseInline" onClick={frameworks}>Manage VISE →</button>}</div>
+ {(analysis?.requires_vise||asi)&&<button className="viseInline" onClick={frameworks}>{tequila?"Check Tequila VISE":"Manage VISE →"}</button>}</div>
  <div className="importPlan">
  {analysis&&<aside><div className="eyebrow">INSTALLATION METHOD</div><p>{needLoader?"Choose a folder in Dependencies. The paths below are provisional.":analysis.reason}</p>
  {!analysis.external_only&&!asi&&<button aria-pressed={!selected} className={!selected?"primary":""} onClick={()=>{select("");approve(false)}}>Managed · {analysis.directories?.length?analysis.directories.join(" + "):analysis.script?"scripts":analysis.plugin?"plugins":"mods"} {!analysis.installers.length?"· Recommended":""}</button>}
- {analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
- {analysis.external_only&&<p>{Object.keys(preview.manifest.items).length.toLocaleString()} package files · No direct deployment to the runner</p>}
- {analysis.installers.length>0&&!analysis.external_only&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
+ {!tequila&&analysis.installers.map(path=><button key={path} aria-pressed={selected===path} className={selected===path?"primary":""} onClick={()=>{select(path);approve(false)}}>Publisher setup · {path}{analysis.installers.length===1?" · Recommended":""}</button>)}
+ {tequila&&analysis.installers.length>0&&<p role="alert">Publisher setup packages are unsupported on Tequila. Use its launcher.</p>}{!tequila&&analysis.external_only&&<p>{Object.keys(preview.manifest.items).length.toLocaleString()} package files · No direct deployment to the runner</p>}
+ {!tequila&&analysis.installers.length>0&&!analysis.external_only&&<p>Prefer publisher setup when special migration steps are required. Choose managed copying only if the author supports it. Your last choice is remembered.</p>}
  {analysis.plugin&&!asi&&<p>Check release notes for obsolete files from earlier versions. Untracked files are never deleted automatically.</p>}
  </aside>}
  {!selected&&!analysis?.external_only&&<Deployment key={preview.token} manifest={preview.manifest} onReview={remap} dirty={setDirty}/>}
@@ -171,7 +172,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  <p><ShieldAlert/> Mods and bundled helpers can run code when loaded. Compatibility and dependencies are unverified. {preview.update?"Only the listed managed package will be updated.":"No existing files will be replaced."}</p>
  <label><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>I trust this package, backed up my saves and closed the runner and the game.</label>
  <div className="line"><button onClick={back}>Cancel</button><button className="primary" disabled={!approved||dirty||needLoader||!!preview.conflict} onClick={install}>{preview.update?"Update local package":trackingOnly?matched.length===1?"Track existing script":"Track existing scripts":matched.length?"Install and track":"Install files"}</button></div></>}</>:
- guided?<><h3>VISE</h3><Frameworks runner={runner} manage={frameworks}/><button onClick={back}>Back</button></>:
+ guided?<><h3>VISE</h3><Framework runner={runner} manage={frameworks}/><button onClick={back}>Back</button></>:
  github?<><h3>{direct?"Import from URL":"Import from GitHub"}</h3>
  <p>{direct?"Paste a public GitHub release asset URL ending in .zip.":"Paste a public repository URL or a release tag page."}</p>
  <input type="url" aria-label="GitHub repository or release URL" placeholder="https://github.com/owner/repository" value={link} onChange={e=>{setLink(e.target.value);setRelease(undefined);setError("")}} onKeyDown={e=>{if(e.key==="Enter"&&link.trim())lookup()}}/>
@@ -181,7 +182,7 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  {release.assets.map(a=><button key={a.id} disabled={a.size>256*1024*1024} className="asset" onClick={()=>download(a)}>
  {a.name}<small>{(a.size/1048576).toFixed(1)} MiB · {a.size>256*1024*1024?"Over 256 MiB limit":a.digest?"SHA-256 will be checked":"No published checksum"}</small></button>)}</>}
  <button onClick={back}>Back</button></>:
- <><p>Drop an archive, folder or mod file, or paste a GitHub link.</p>
+ <><p><b>{tequila?"Installing to Tequila":"Install destination"}</b> · {runner}{tequila&&<><br/>Use a single package. Collections and publisher installers require separate setup.</>}</p><p>Drop an archive, folder or mod file, or paste a GitHub link.</p>
  <div className="sourcePair">{[false,true].map(url=><button key={String(url)} onClick={()=>{showGithub(true);setLink("");setRelease(undefined);urlMode(url);setError("")}}>{url?"Import from URL":"Import from GitHub"}</button>)}</div>
 
  {(error||prefix)&&<> <details><summary>Personal layout recipes</summary><p>Use only this folder inside the package. Leave blank for automatic detection.</p>
@@ -191,8 +192,8 @@ export default function AddMod({repo,drop,runner,library,close,refresh}:Props){
  <button onClick={()=>inspect(false)} title="ZIP, 7Z, RAR, ASI, DLL, Lua or Luau"><Archive/>Choose archive or mod file</button>
  <button onClick={()=>inspect(true)}><FolderOpen/>Choose extracted folder</button>
  <small>ZIP, ASI, DLL, Lua and Luau supported. 7Z and RAR require 7-Zip. Maximum package size is 256 MiB.</small>
- <div className="eyebrow">FRAMEWORKS</div><Frameworks runner={runner} compact manage={frameworks}/>
+ <div className="eyebrow">FRAMEWORKS</div><Framework runner={runner} compact manage={frameworks}/>
 
- <button onClick={()=>void run("Reading history…",async()=>setRecords(await invoke<RecordRow[]>("history",{library,runner})))}><History/>Install history</button></>}
+ {!tequila&&<button onClick={()=>void run("Reading history…",async()=>setRecords(await invoke<RecordRow[]>("history",{library,runner})))}><History/>Install history</button>}</>}
  </fieldset></dialog>
 }

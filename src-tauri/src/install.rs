@@ -428,10 +428,19 @@ fn prepare_with_loader(
         .filter(|f| !shared.contains(f))
         .cloned()
         .collect();
-    let conflict = validate_preview(&runner, &receipt, &kept)
-        .and_then(|_| manage::reserve_check(&db, &runner, &exclusive))
-        .err();
-    let update = if conflict.is_some() && shared.is_empty() && !manifest.analysis.external_only {
+    let tequila = crate::runners::is_tequila(&runner);
+    let conflict = if tequila {
+        manage::shared::direct(&db, &runner, &library, &receipt, &manifest, None).err()
+    } else {
+        validate_preview(&runner, &receipt, &kept)
+            .and_then(|_| manage::reserve_check(&db, &runner, &exclusive))
+            .err()
+    };
+    let update = if !tequila
+        && conflict.is_some()
+        && shared.is_empty()
+        && !manifest.analysis.external_only
+    {
         manage::match_update(&db, &runner, &receipt)?
     } else {
         None
@@ -570,6 +579,16 @@ fn apply(pack: Package) -> Result<()> {
     }
     if let Some(problem) = pack.preview.conflict {
         return Err(problem);
+    }
+    if crate::runners::is_tequila(&pack.preview.runner) {
+        return manage::shared::direct(
+            &open_db(&pack.library)?,
+            &pack.preview.runner,
+            &pack.library,
+            &pack.preview.receipt,
+            &pack.preview.manifest,
+            Some(&pack),
+        );
     }
     let Preview {
         runner,

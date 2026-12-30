@@ -218,15 +218,88 @@ fn status(root: &Path, m: &Mod) -> String {
     }
     "Review files".into()
 }
-fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result<Value> {
-    let _lock = LOCK.lock().map_err(err)?;
-    let db = open_db(library)?;
+fn init(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS managed(root TEXT PRIMARY KEY,state TEXT);
     CREATE TABLE IF NOT EXISTS content(hash TEXT PRIMARY KEY,data BLOB);
     CREATE TABLE IF NOT EXISTS recovery(root TEXT PRIMARY KEY,changes TEXT);",
     )
-    .map_err(err)?;
+    .map_err(err)
+}
+pub(in crate::install) fn direct(
+    db: &Connection,
+    root: &Path,
+    library: &Path,
+    receipt: &Receipt,
+    manifest: &vault::Manifest,
+    pack: Option<&Package>,
+) -> Result<()> {
+    if !tequila(root) || library.starts_with(root) || root.starts_with(library) {
+        return Err("Choose a separate portable Tequila installation and ModVI library.".into());
+    }
+    init(db)?;
+    let mut lib = state(db, root)?;
+    let before = deployed(&lib.mods);
+    let name = receipt
+        .source
+        .split(" · ")
+        .next()
+        .unwrap_or("Mod")
+        .rsplit('/')
+        .next()
+        .unwrap_or("Mod");
+    let m = Mod {
+        name: name.to_owned(),
+        source: receipt.source.clone(),
+        manifest: manifest.clone(),
+        files: receipt
+            .files
+            .iter()
+            .cloned()
+            .zip(receipt.hashes.iter().cloned())
+            .collect(),
+        ..Default::default()
+    };
+    if lib.mods.values().any(|other| group(other) == group(&m)) {
+        return Err("Already installed on Tequila. Review the existing package in Library.".into());
+    }
+    if m.files.len() != receipt.files.len() {
+        return Err("Duplicate destinations.".into());
+    }
+    for key in m.files.keys() {
+        analysis::validate_key(key)?;
+    }
+    reserve_check(db, root, &receipt.files)?;
+    checks(root, &m, false)?;
+    let Some(pack) = pack else { return Ok(()) };
+    if pack.data.len() != m.files.len()
+        || !pack.preview.kept.is_empty()
+        || !pack.preview.shared.is_empty()
+    {
+        return Err("Existing files cannot be adopted or replaced on Tequila.".into());
+    }
+    for (k, b) in &pack.data {
+        if m.files.get(k) != Some(&store(db, b)?) {
+            return Err("Package changed. Inspect again.".into());
+        }
+    }
+    vault::save(library, &receipt.source, manifest, &pack.original)?;
+    lib.mods
+        .insert(format!("shared-{}", digest(group(&m).as_bytes())), m);
+    lib.activity.insert(0,json!({"time":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(err)?.as_secs(),"text":format!("Installed on Tequila · {name}")}));
+    deploy(
+        db,
+        root,
+        &root.to_string_lossy(),
+        before,
+        deployed(&lib.mods),
+        &lib,
+    )
+}
+fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result<Value> {
+    let _lock = LOCK.lock().map_err(err)?;
+    let db = open_db(library)?;
+    init(&db)?;
     if action == "list" {
         let mut rows = vec![];
         let mut errors = vec![];
@@ -412,6 +485,51 @@ pub async fn shared_library(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn direct_tequila_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = tmp.path().join("Tequila");
+        let l = tmp.path().join("Library");
+        for d in [&r, &l] {
+            fs::create_dir(d).unwrap()
+        }
+        for name in [
+            "tequila.exe",
+            "tequila-launcher.exe",
+            "tequila-portable.txt",
+        ] {
+            fs::write(r.join(name), []).unwrap()
+        }
+        database(&l).unwrap();
+        let pending = Pending::default();
+        let preview = |name: &str| {
+            prepare(
+                &pending,
+                r.clone(),
+                l.clone(),
+                "Example.zip".into(),
+                vec![(name.to_string(), vec![1, 2, 3])],
+            )
+            .unwrap()
+        };
+        let commit = || apply(pending.0.lock().unwrap().take().unwrap());
+        assert!(preview("Orbit.luau").conflict.unwrap().contains("VISE"));
+        assert!(commit().is_err());
+        assert!(preview("test.dll").conflict.is_none());
+        assert!(!r.join("mods").exists());
+        fs::create_dir(r.join("mods")).unwrap();
+        fs::write(r.join("mods/test.dll"), b"external").unwrap();
+        assert!(commit().is_err());
+        assert_eq!(fs::read(r.join("mods/test.dll")).unwrap(), b"external");
+        fs::remove_file(r.join("mods/test.dll")).unwrap();
+        assert!(preview("test.dll").conflict.is_none());
+        commit().unwrap();
+        assert_eq!(fs::read(r.join("mods/test.dll")).unwrap(), [1, 2, 3]);
+        let list = work(&l, vec![r.clone()], "list", Value::Null).unwrap();
+        assert_eq!(list["rows"][0]["status"], "Installed");
+        assert!(preview("test.dll").conflict.is_some());
+        assert!(!r.join("marketplace-installed.json").exists());
+    }
     #[test]
     fn tequila_loader_requirements() {
         let temp = tempfile::tempdir().unwrap();
