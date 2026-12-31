@@ -4,7 +4,7 @@
 
 ModVI manages GTA VI mods, profiles and personal builds on Windows. Review and apply packages in ModVI, then close it and play through your preferred launcher.
 
-## Windows preview · 0.9.34
+## Windows preview · 0.9.35
 
 [Register and switch runners](GUIDE.md#register-and-switch-runners). [Transfer saved mods](GUIDE.md#install-an-existing-mod-on-another-runner) to supported runners including portable Tequila. [Tequila direct imports and direct VISE setup](GUIDE.md#filter-the-library-and-add-mods-to-tequila) are available for portable installations. Custom runners remain inventory only. Original VODKA retains managed deployment.
 

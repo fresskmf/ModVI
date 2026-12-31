@@ -18,9 +18,11 @@ Tequila direct imports use the same ownership checks and recovery journal as tra
 
 ## Install an existing mod on another runner
 
+Open a shared Library row to see Overview, Dependencies, Release notes, Files, Settings, Versions, Personal builds, Licenses and Runners. Back to Library or Escape restores your search. Editing is available for the active fully managed runner. Tequila and other inactive installations show saved details with transfer actions under Runners.
+
 With multiple registered installations, Library opens on **All runners**. Select any registered runner to filter managed installations. Switching to Tequila keeps the shared library accessible. A mod can have different saved versions and settings on each runner.
 
-1. Expand a mod to see each destination. Choose a source under **Use saved package**. The list groups managed records by collection component, GitHub repository or local package name and runtime filenames. Similar names on disk alone cannot establish ownership.
+1. Select a mod to open its tabbed page. Choose **Runners** to compare destinations. Choose a source under **Use saved package**. The list groups managed records by collection component, GitHub repository or local package name and runtime filenames. Similar names on disk alone cannot establish ownership.
 2. Select **Install on** beside a runner. Review the destination, version and files. The transfer uses verified library content, including tracked settings. It does not fetch another ZIP, clone profiles, transfer version history or install frameworks.
 3. Close the game and launchers, back up settings, and approve this destination. Repeat for another installation if desired. **Installed** means the saved file hashes match. Verify activation and compatibility separately in the destination launcher.
 

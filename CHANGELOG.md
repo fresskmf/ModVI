@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.35 — Tabbed mod pages in the shared Library
+
+- Open a mod directly from All runners or a filtered list. Back and Escape preserve the search.
+- Compare installations and transfer or remove eligible copies in Runners. Review saved documents and files on Tequila without changing the active runner.
+
 ## 0.9.34 — Direct VISE setup for portable Tequila
 
 - Install or update VISE in Frameworks or during import review. Confirm the runner root and official release before setup. No game launcher is required.

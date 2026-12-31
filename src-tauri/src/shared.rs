@@ -405,6 +405,24 @@ fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result
     let root = path.canonicalize().map_err(err)?;
     let key = root.to_string_lossy();
     let mut lib = state(&db, &root)?;
+    if matches!(action, "details" | "document") {
+        let id = arg["id"].as_str().ok_or("Select a package")?;
+        let m = lib.mods.get(id).ok_or("Package no longer available")?;
+        if action == "document" {
+            return Ok(json!(vault::document(
+                library,
+                &m.manifest,
+                arg["file"].as_str().ok_or("Missing document")?
+            )?));
+        }
+        return Ok(json!({
+            "manifest":m.manifest,"profile":lib.profile,"compatibility":m.compatibility,
+            "history":m.history.iter().map(|v|&v.source).collect::<Vec<_>>(),
+            "builds":m.builds.iter().map(|v|&v.source).collect::<Vec<_>>(),
+            "personal":m.official.is_some(),"fork":m.fork.as_ref().map(|v|&v.source),
+            "pin":m.pin,"beta":m.beta,"next":m.next.as_ref().map(|v|&v.source)
+        }));
+    }
     let before = deployed(&lib.mods);
     if action != "recover"
         && db
@@ -575,6 +593,10 @@ mod tests {
         assert_eq!(fs::read(r.join("mods/test.dll")).unwrap(), [1, 2, 3]);
         let list = work(&l, vec![r.clone()], "list", Value::Null).unwrap();
         assert_eq!(list["rows"][0]["status"], "Installed");
+        let arg = json!({"target":r,"id":list["rows"][0]["id"],"file":"../bad"});
+        assert!(work(&l, vec![r.clone()], "details", arg.clone()).unwrap()["manifest"].is_object());
+        assert!(work(&l, vec![], "details", arg.clone()).is_err());
+        assert!(work(&l, vec![r.clone()], "document", arg).is_err());
         assert!(preview("test.dll").conflict.is_some());
         assert!(!r.join("marketplace-installed.json").exists());
     }

@@ -13,8 +13,9 @@ import ExternalSetups from "./ExternalSetups";
 import {checkRelease,labelFor,type Release} from "./releaseChecks";
 type Mod={manifest?:Manifest;previous_settings:Record<string,string>;native:boolean;parked:string[];builds:Version[];compatibility:string;fork?:Version;official?:Version;dev:string;pin:boolean;beta:boolean;retain:number;history:Version[];next?:Version;name:string;source:string;files:Record<string,string>;disabled:boolean};
 type Model={original:boolean;interrupted:{id:string;source:string;lines:string[];token:string}[];activity:{time:number;text:string}[];profiles:Record<string,Record<string,Mod>>;profile:string;mods:Record<string,Mod>;issues:Record<string,string[]>;undo:boolean};
-type Props={initialMod?:string;revision:number;page:string;runner:string;library:string;entries:{path:string;owner?:string|null;framework?:boolean;verified?:boolean|null}[];refresh:()=>Promise<void>};
-export default function Packages({initialMod,revision,page,runner,library,entries,refresh}:Props){
+export const modSections=["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses"];
+type Props={initialSection?:string;onBack?:()=>void;runnerPanel?:React.ReactNode;initialMod?:string;revision:number;page:string;runner:string;library:string;entries:{path:string;owner?:string|null;framework?:boolean;verified?:boolean|null}[];refresh:()=>Promise<void>};
+export default function Packages({initialSection,onBack,runnerPanel,initialMod,revision,page,runner,library,entries,refresh}:Props){
  const [model,setModel]=useState<Model>({original:false,interrupted:[],activity:[],profile:"",profiles:{},mods:{},issues:{},undo:false});
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[name,setName]=useState("");
  const [notice,notify]=useState("");
@@ -34,7 +35,7 @@ export default function Packages({initialMod,revision,page,runner,library,entrie
  const [detail,inspect]=useState("");
  useEffect(()=>planReset(undefined),[page,detail,model]);
  const home=page==="Library",changes=page==="Changes",updates=page==="Updates",profiles=page==="Profiles";
- const [tab,setTab]=useState("Overview");
+ const [tab,setTab]=useState(initialSection||"Overview");
  const [group,groupBy]=useState("All");
  const [stars,favorite]=useState<string[]>(()=>JSON.parse(localStorage.getItem("modvi.favorites")||"[]"));
  useEffect(()=>{const reset=()=>inspect("");window.addEventListener("modvi-index",reset);return()=>window.removeEventListener("modvi-index",reset)},[])
@@ -44,6 +45,7 @@ export default function Packages({initialMod,revision,page,runner,library,entrie
  document.querySelector("main")?.scrollTo(0,0)
  }
  function back(){
+   if(onBack)return onBack();
    inspect("");requestAnimationFrame(()=>{
      document.querySelector("main")?.scrollTo(0,scroll);
      document.querySelector<HTMLButtonElement>('[data-mod="'+CSS.escape(detail)+'"]')?.focus({preventScroll:true})
@@ -53,7 +55,7 @@ export default function Packages({initialMod,revision,page,runner,library,entrie
    if(!detail)return;
    document.querySelector<HTMLButtonElement>(".packages .return")?.focus({preventScroll:true});
    const escape=(e:KeyboardEvent)=>{
-     if(e.key==="Escape"&&!document.querySelector('[role="dialog"]')&&!e.defaultPrevented)back()
+     if(e.key==="Escape"&&!document.querySelector('dialog[open],[role="dialog"]')&&!e.defaultPrevented)back()
    };
    window.addEventListener("keydown",escape);
    return()=>window.removeEventListener("keydown",escape);
@@ -196,7 +198,7 @@ export default function Packages({initialMod,revision,page,runner,library,entrie
     ...Object.entries(result.issues).map(([id,files])=>({id:JSON.stringify([id,files]),page:"Changes" as const,title:(result.mods[id]?.name||id)+" · "+files.length+" file changes to review"})),
     ...result.interrupted.map(row=>({id:"recover:"+row.id,page:"Changes" as const,title:"Interrupted installation · "+row.source}))
    ]);
- }else {edit(undefined);setEstimate(undefined);if(action==="remove"||action==="resetManaged")inspect("");if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
+ }else {edit(undefined);setEstimate(undefined);if(action==="remove"||action==="resetManaged"){inspect("");onBack?.()}if(action==="adopt"){pick([]);setName("");track(false)}if(action==="migrate"){setSource(undefined);notify("Copied as disabled. Review compatibility in Library before enabling.")}await refresh()}
  return true;
  }catch(e){setError(String(e));return false}finally{setBusy(false)}
  }
@@ -264,8 +266,9 @@ export default function Packages({initialMod,revision,page,runner,library,entrie
  {m?<div className="modPage">
  <button className="return" onClick={back}><ArrowLeft/> Back to {page}</button>
  <div className="modTitle"><Artwork key={id} mod={m} id={runner+id}/><div><small>{status(id,m)} · {m.official?"Personal build":m.manifest?.analysis?.method||"Native mod"}</small><h1>{m.name}</h1><span>{m.source.split(" · ")[1]||"Local version"} · {Object.keys(m.files).length} files</span></div>{favoriteButton(id)}{toggle(id,m)}</div>
- <div className="modTabs" aria-label="Mod sections">{["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
+ <div className="modTabs" aria-label="Mod sections">{(runnerPanel?[...modSections,"Runners"]:modSections).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</div>
  <aside className="tabBody">
+ {tab==="Runners"&&runnerPanel}
  {tab==="Dependencies"&&(origin?<aside className="workCard"><h2>Collection requirements</h2><p>VISE · Verify core files and required plugins in Frameworks.</p>{origin.component.requires_prompt_hub&&<p>Requires scripts/lib/prompt_hub.luau and prompt_helpers.luau from VISE.</p>}{origin.component.optional_synergies.length>0&&<p>Optional companions · {origin.component.optional_synergies.join(", ")}</p>}<button onClick={()=>openCollection(origin.repo)}>Check latest requirements</button></aside>:<Dependencies source={m.source} manifest={m.manifest} runner={runner}/>)}
  {tab==="Licenses"&&<Documents {...docProps} kind="license"/>}
  {tab==="Overview"&&<><h2>Installation</h2>
@@ -423,7 +426,7 @@ export default function Packages({initialMod,revision,page,runner,library,entrie
   {queue.length>0&&<aside><h2>Download queue</h2>{queue.map(j=><p key={j.id}>{j.name}</p>)}<progress value={completed} max={queue.length}/><div className="actions"><button disabled={busy} onClick={processQueue}>Download for review</button><button disabled={busy} onClick={()=>setQueue([])}>Clear</button></div></aside>}
  </>}</fieldset></section>
 }
-function Artwork({mod,id,editable=false}:{mod:Mod;id:string;editable?:boolean}){
+export function Artwork({mod,id,editable=false}:{mod:Pick<Mod,"name"|"source"|"official">;id:string;editable?:boolean}){
  const key="modvi.art."+id;
  const [custom,setArt]=useState(localStorage.getItem(key)||"");
  const [failed,fail]=useState(false);

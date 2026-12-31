@@ -59,12 +59,12 @@ export function Archive({runner,library,id,manifest,refresh}:ModProps&{refresh:(
  </>}
  {error&&<p role="alert">{error}</p>}</div>
 }
-export function Documents({runner,library,id,manifest,kind}:ModProps&{kind:"readme"|"changes"|"license"}){
+export function Documents({runner,library,id,manifest,kind,readDocument}:ModProps&{readDocument?:(path:string)=>Promise<string>;kind:"readme"|"changes"|"license"}){
  const [doc,view]=useState(""),[error,fail]=useState("");
  const available=Object.entries(manifest?.items||{}).filter(([f,x])=>kind==="license"?x.kind==="License":x.kind==="Documentation"&&(/(^|\/)(changes|changelog|history)(\.|$)/i.test(f)===(kind==="changes")));
  async function read(path:string){
  fail("");view("");
- try{view(await invoke<string>("manage",{runner,library,action:"document",id,arg:path}))}catch(e){fail(String(e))}
+ try{view(readDocument?await readDocument(path):await invoke<string>("manage",{runner,library,action:"document",id,arg:path}))}catch(e){fail(String(e))}
  }
  if(!available.length)return kind==="license"?<p>No bundled license documents recorded for this version.</p>:null;
  return <div className="docs"><h4>{kind==="changes"?"Bundled changelog":kind==="license"?"License notices":"Package documentation"}</h4>

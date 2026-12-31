@@ -52,6 +52,7 @@ await p.addInitScript(()=>{
  if(cmd==="inspect_runner")return info(args.path);
  if(cmd==="shared_library"){
    const row={name:"Demo Motel",group:"demo",id:"demo",source:"example",files:["mods/demo.dll"],version:"v1",status:"Installed",path:"Test VODKA"};
+   if(args.action==="details")return {history:[],builds:[],profile:"Default"};
    if(args.action==="preview")return {...row,token:"proof"};
    if(args.action==="apply"){window.copied=args.arg;return null}
    return {rows:window.copied?[row,{...row,path:"Test Tequila",copy:true}]:[row],matches:[],errors:[]}
@@ -265,11 +266,16 @@ await click("VODKA only");
 await p.locator(".sharedTitle").waitFor();
 await click("All runners");
 await p.locator(".sharedTitle").click();
+await click("Files");
+await p.getByText("mods/demo.dll",{exact:true}).waitFor();
+await click("Runners");
 await click("Install on Tequila");
 const confirm=p.getByRole("button",{name:"Confirm installation"});
 assert(await confirm.isDisabled());
 await p.getByLabel(/I trust this package/).check();
 await confirm.click();
+await p.getByText(/installed. Verify loading/).waitFor();
+await click("Back to Library");
 await p.getByText("Tequila · v1 · Installed").waitFor();
 assert.equal(await p.evaluate(()=>window.copied.target),"Test Tequila");
 await nav("Inventory");
@@ -298,6 +304,11 @@ await nav("Library");
 await click("Tequila only");
 await p.getByText("Tequila · v1 · Installed").waitFor();
 assert.equal(await p.getByText("VODKA · v1 · Installed").count(),0);
+await p.locator(".sharedTitle").click();
+for(const section of ["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses","Runners"])await p.locator(".modTabs").getByRole("button",{name:section,exact:true}).click();
+await p.getByRole("button",{name:"Remove copy"}).waitFor();
+await p.keyboard.press("Escape");
+await p.locator(".sharedTitle").waitFor();
 assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);
 await p.reload();
 await p.locator(".sharedTitle").waitFor();
@@ -310,8 +321,11 @@ await click("Tequila only");
 await p.getByText(/No ModVI packages installed on Tequila/).waitFor();
 await click("All runners");
 await p.locator(".sharedTitle").click();
-await click("Open mod");
 await p.locator(".modTabs").waitFor();
+await click("Runners");
+await p.getByRole("button",{name:"Install on Tequila"}).waitFor();
+await click("Back to Library");
+await p.locator(".sharedTitle").waitFor();
 assert.deepEqual(errors,[]);console.log('UI smoke passed');
 } catch(e){console.log(e.message);process.exitCode=1}finally{await browser.close()}
 })()
