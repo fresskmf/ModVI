@@ -83,6 +83,9 @@ export default function App(){
  useEffect(()=>{if(!isTauri())return;const off=getCurrentWebview().onDragDropEvent(({payload})=>{
  if(payload.type!=="drop")return;
  if(runners.open&&payload.paths.length===1){void runners.inspect(payload.paths[0]);return}
+ if(!adding&&!document.querySelector("dialog[open]")&&document.querySelector(".buildPanel")){
+   window.dispatchEvent(new CustomEvent("modvi-build-drop",{detail:payload.paths}));return
+ }
  if(blockImport||(!adding&&document.querySelector("dialog[open]")))return;
  if(!runner||!library||payload.paths.length!==1){setError("Set up both folders and drop one package at a time.");return}
  setDrop({path:payload.paths[0]});setAdding(true)

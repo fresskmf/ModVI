@@ -231,3 +231,5 @@ aside .reveal{margin:12px 0;width:100%}
 .frameworkNotes article{max-height:300px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.55;padding:8px 10px 0 0}
 
 .buildPanel{overflow-wrap:anywhere}.buildPanel code,.buildRow small{display:block;margin:8px 0;color:#bcc8db}.buildRow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;border-top:1px solid #303644}.buildRow>div{min-width:0}.buildRow>b{color:var(--a)}.buildRow>button{flex:none}.buildPanel label{display:block;margin:16px 0}
+
+.buildImport{border:1px dashed #596377;border-radius:12px;margin:18px 0;padding:18px;background:#111620}.buildFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.buildFields input{display:block;margin-top:6px;width:100%}.buildImport .line{flex-wrap:wrap}.buildRow code{min-width:0;overflow-wrap:anywhere}

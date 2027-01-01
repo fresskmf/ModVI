@@ -2322,6 +2322,105 @@ mod tests {
         assert!(op("import", "Bad", json!([{"name":"absent"}])).is_err());
     }
     #[test]
+    fn imported_build_survives_source_removal_and_cleanup() {
+        let (r, l) = setup();
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("test.zip");
+        if let Some(file) = std::env::var_os("MODVI_TEST_BUILD_ZIP") {
+            fs::copy(file, &archive).unwrap();
+        } else {
+            let mut writer = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+            for (file, b) in [("plugins/demo.asi", "mine"), ("README.md", "notes")] {
+                writer
+                    .start_file(file, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b.as_bytes()).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        let input = local(&archive).unwrap();
+        let (file, bytes) = input.iter().find(|(k, _)| k.ends_with(".asi")).unwrap();
+        let pending = Pending::default();
+        prepare(
+            &pending,
+            r.path().into(),
+            l.path().into(),
+            "Demo".into(),
+            vec![(file.clone(), b"old".to_vec())],
+        )
+        .unwrap();
+        apply(pending.0.lock().unwrap().take().unwrap()).unwrap();
+        let op = |a: &str, v| run(r.path(), l.path(), a, "", v);
+        let data = op("list", Value::Null).unwrap();
+        let (id, m) = data["mods"].as_object().unwrap().iter().next().unwrap();
+        let parent = m["manifest"]["folder"]
+            .as_str()
+            .unwrap()
+            .rsplit_once('/')
+            .unwrap()
+            .0;
+        let call = |action, arg| shared::work(l.path(), vec![r.path().into()], action, arg);
+        let mut req =
+            json!({"target":r.path(),"id":id,"path":archive,"name":"Patch","version":"../escape"});
+        assert!(call("buildLink", req.clone()).is_err());
+        let unrelated = tmp.path().join("unrelated");
+        fs::create_dir_all(unrelated.join("plugins")).unwrap();
+        fs::write(unrelated.join("plugins/different.asi"), b"another").unwrap();
+        assert!(
+            call(
+                "buildLink",
+                json!({"target":r.path(),"id":id,"path":unrelated,"remember":false})
+            )
+            .unwrap_err()
+            .contains("No matching runtime")
+        );
+        assert!(
+            call("buildList", req.clone()).unwrap()["options"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        req["version"] = json!("1.0-local.1");
+        call("buildLink", req.clone()).unwrap();
+        call("buildLink", req.clone()).unwrap();
+        let catalog = call("buildList", req.clone()).unwrap();
+        assert_eq!(catalog["options"].as_array().unwrap().len(), 1);
+        assert!(catalog["dev"].is_null());
+        let dir = PathBuf::from(catalog["folder"].as_str().unwrap());
+        assert_eq!(
+            dir.canonicalize().unwrap(),
+            l.path()
+                .join(parent)
+                .join("personal")
+                .canonicalize()
+                .unwrap()
+        );
+        let stored = fs::read_dir(dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("original");
+        for (f, b) in &input {
+            assert_eq!(&fs::read(stored.join(f)).unwrap(), b);
+        }
+        fs::remove_file(archive).unwrap();
+        assert_eq!(fs::read(r.path().join(file)).unwrap(), b"old");
+        let estimate = op("estimate", Value::Null).unwrap();
+        op("clean", estimate["token"].clone()).unwrap();
+        req["choice"] = catalog["options"][0].clone();
+        assert!(
+            req["choice"]
+                .as_str()
+                .unwrap()
+                .contains("Patch · 1.0-local.1")
+        );
+        req["token"] = call("buildPreview", req.clone()).unwrap()["token"].clone();
+        call("buildApply", req).unwrap();
+        assert_eq!(&fs::read(r.path().join(file)).unwrap(), bytes);
+    }
+    #[test]
     fn personal_build() {
         let (r, l) = setup();
         let op = |a: &str, id: &str, v| run(r.path(), l.path(), a, id, v);
@@ -2824,8 +2923,18 @@ pub async fn approve(app: tauri::AppHandle, question: String) -> bool {
         .blocking_show()
 }
 #[tauri::command]
-pub async fn build_folder(app: tauri::AppHandle) -> Result<Option<PathBuf>> {
+pub async fn build_folder(app: tauri::AppHandle, archive: Option<bool>) -> Result<Option<PathBuf>> {
     use tauri_plugin_dialog::DialogExt;
+    if archive.unwrap_or(false) {
+        return app
+            .dialog()
+            .file()
+            .set_title("Import a packaged personal build")
+            .add_filter("ZIP archive", &["zip"])
+            .blocking_pick_file()
+            .map(|f| f.into_path().map_err(err))
+            .transpose();
+    }
     app.dialog()
         .file()
         .set_title("Choose packaged build output only")
@@ -2873,8 +2982,39 @@ fn link_output(
     m: &mut Mod,
     arg: &Value,
 ) -> Result<Version> {
-    let path = PathBuf::from(arg.as_str().ok_or("Choose a build directory")?);
-    if !path.is_dir() || path.join(".git").exists() {
+    let path = PathBuf::from(
+        arg.as_str()
+            .or_else(|| arg["path"].as_str())
+            .ok_or("Choose a build folder or ZIP")?,
+    );
+    let zip = path.is_file()
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"));
+    let field = |key: &str| -> Result<String> {
+        let value = arg.get(key).and_then(Value::as_str).unwrap_or("").trim();
+        if value.chars().count() > 48
+            || value
+                .chars()
+                .any(|c| c.is_control() || "/\\:<>|?*\"·".contains(c))
+            || matches!(value, "." | "..")
+        {
+            return Err(
+                "Use up to 48 characters without path separators or reserved symbols.".into(),
+            );
+        }
+        Ok(value.to_owned())
+    };
+    let name = field("name")?;
+    let version = field("version")?;
+    let label = [name.as_str(), version.as_str()]
+        .into_iter()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if linked(&fs::symlink_metadata(&path).map_err(err)?)
+        || (!zip && (!path.is_dir() || path.join(".git").exists()))
+    {
         return Err("Select only the packaged build output.".into());
     }
     let mut files = Files::new();
@@ -2888,13 +3028,32 @@ fn link_output(
     let (mut manifest, data) = if from_collection {
         component_output(base, &original)?
     } else {
-        vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?
+        vault::plan(
+            m.official
+                .as_ref()
+                .map(|v| v.source.as_str())
+                .unwrap_or(&m.source),
+            &original,
+            "",
+            &base.prefix,
+            &[],
+            &[],
+        )?
     };
     if manifest.analysis.external_only
-        || manifest.analysis.script != m.manifest.analysis.script
-        || manifest.analysis.plugin != m.manifest.analysis.plugin
+        || !manifest.analysis.installers.is_empty()
+        || manifest.analysis.script != base.analysis.script
+        || manifest.analysis.plugin != base.analysis.plugin
     {
         return Err("Choose a managed build with the same installation destination.".into());
+    }
+    let baseline = m.official.as_ref().map(|v| &v.files).unwrap_or(&m.files);
+    if !data.iter().any(|(file, _)| {
+        let ext = file.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        matches!(ext.as_str(), "asi" | "dll" | "lua" | "luau")
+            && baseline.keys().any(|k| k.eq_ignore_ascii_case(file))
+    }) {
+        return Err("No matching runtime file. Check the selected mod and preserve its original install paths.".into());
     }
     for (f, b) in data {
         if f.split('/').any(|x| x.starts_with('.')) {
@@ -2902,22 +3061,29 @@ fn link_output(
         }
         files.insert(f, store(db, &b)?);
     }
-    m.dev = path.to_string_lossy().into_owned();
-    let fingerprint = digest(&serde_json::to_vec(&files).map_err(err)?);
-    let source = format!("Personal · {}", &fingerprint[..10]);
-    let build_label = format!("{} · {}", m.name, source.split(" · ").nth(1).unwrap());
-    manifest.folder = if from_collection {
-        format!(
-            "packages/mod-personal-{}/v-{}",
-            &digest(id.as_bytes())[..20],
-            &fingerprint[..20]
-        )
+    m.dev = if !zip && arg.get("remember").and_then(Value::as_bool).unwrap_or(true) {
+        path.to_string_lossy().into_owned()
     } else {
-        vault::plan(&build_label, &original, "", &m.manifest.prefix, &[], &[])?
-            .0
-            .folder
+        String::new()
     };
-    vault::save(library, &build_label, &manifest, &original)?;
+    let fingerprint =
+        digest(&serde_json::to_vec(&(&manifest.items, &name, &version)).map_err(err)?);
+    let source = if label.is_empty() {
+        format!("Personal · {}", &fingerprint[..10])
+    } else {
+        format!("Personal · {label} · {}", &fingerprint[..10])
+    };
+    manifest.folder = vault::personal_folder(
+        base,
+        id,
+        if version.is_empty() {
+            if name.is_empty() { "local" } else { &name }
+        } else {
+            &version
+        },
+        &fingerprint,
+    );
+    vault::save(library, &source, &manifest, &original)?;
     let clean = Version {
         manifest: manifest.clone(),
         source: source.clone(),

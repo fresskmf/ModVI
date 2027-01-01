@@ -108,6 +108,33 @@ fn slug(value: &str) -> String {
         })
         .collect()
 }
+
+pub(super) fn personal_root(base: &Manifest, id: &str) -> String {
+    let mut parts = base.folder.split('/');
+    if let (Some("packages"), Some(family), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+        && family.starts_with("mod-")
+        && !family.contains('\\')
+        && version.starts_with("v-")
+    {
+        return format!("packages/{family}/personal");
+    }
+    format!(
+        "packages/mod-local-{}/personal",
+        &digest(id.as_bytes())[..20]
+    )
+}
+pub(super) fn personal_folder(base: &Manifest, id: &str, label: &str, fingerprint: &str) -> String {
+    format!(
+        "{}/build-{}-{}",
+        personal_root(base, id),
+        slug(label),
+        &fingerprint[..20]
+    )
+}
+pub(super) fn builds_dir(library: &Path, base: &Manifest, id: &str) -> Result<PathBuf> {
+    path(library, &personal_root(base, id), false)
+}
 pub fn plan(
     source: &str,
     files: &Payload,

@@ -344,7 +344,7 @@ pub(in crate::install) fn direct(
         &lib,
     )
 }
-fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result<Value> {
+pub(super) fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result<Value> {
     let _lock = LOCK.lock().map_err(err)?;
     let db = open_db(library)?;
     init(&db)?;
@@ -465,7 +465,7 @@ fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result
     }
     if matches!(
         action,
-        "buildList" | "buildLink" | "buildPreview" | "buildApply"
+        "buildList" | "buildOpen" | "buildLink" | "buildPreview" | "buildApply"
     ) {
         reserve_check(&db, &root, &[])?;
         return builds::work_build(&db, library, &root, lib, action, arg);

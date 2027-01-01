@@ -32,9 +32,13 @@ Copies on managed runners can be managed independently. For portable Tequila, us
 
 Open the mod in **Library**. Under **Runners**, choose **Selected installation** to pick the copy you want to change. Check the folder shown on **Personal builds**. The active import runner stays the same.
 
-1. **Link folder** saves a snapshot of the packaged output, for example a folder containing `plugins/Example.asi`. Select the package root, not a source checkout. Linking leaves live files alone. Matching installations in the same library can use the snapshot. Refresh build saves revisions without activating them.
+1. Drop one packaged ZIP or folder on **Personal builds**, or choose **Import ZIP** or **Import folder**. Include the original runtime layout, for example `plugins/Example.asi`. Enter an optional build name and version, then choose **Save to library**. An import is a local copy. You can move the input afterward. To keep a development output path for **Refresh build**, use **Link folder** instead. Select compiled output and leave your source checkout separate.
 2. Close the game and runner. Back up settings. Choose **Review switch** next to a saved build, check the destination and file list, then **Apply switch**. One build runs per installation. Other runners stay unchanged.
 3. Choose **Original** and review the switch to return to the saved release. Restore it before applying upstream updates. Transferring an active personal build to a new runner also retains its original for switching back.
+
+**Open builds folder** shows the saved snapshots in Explorer. For an organized mod, new builds live under `packages/<mod>/personal/build-<version-or-name>-<fingerprint>/` beside the original release folders. Each contains a manifest and the unpacked files under `original/`. The ZIP container itself is not retained. Adopted mods without an original package get a separate local package directory. Older snapshots remain in place. Import the packaged output again to save a copy in the new layout.
+
+The label and package contents identify a revision. Importing identical files with identical labels reuses the snapshot. Changing a label or file creates another revision. Library cleanup protects saved builds. Keep the database and package folders together. A matching plugin or script path is required and does not prove compatibility.
 
 ModVI saves edits to tracked settings when switching. The INI option keeps separate snapshots of an existing same-name INI beside an ASI or DLL with the same path in both builds. The first switch keeps the current values. Later switches can restore that build’s previous values. Uncheck it to leave generated INIs alone. Other generated files stay outside this feature. Enable disabled copies and resolve pins, staged updates and conflicts before switching. Earlier linked builds may need **Link folder** once to share them across runners.
 

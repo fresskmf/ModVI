@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.37 — Import personal builds
+
+- Drop a packaged ZIP or folder onto Personal builds. Add a name and version and save a local snapshot without changing active files.
+- Store new builds beside original releases, open the personal folder in Explorer and keep optional links to development output for manual refresh.
+- Reject unrelated runtime paths. Older builds stay in their existing locations. Back up your library before upgrading.
+
 ## 0.9.36 — Personal builds across runners
 
 - Link packaged output once and review a build switch independently on VODKA or portable Tequila. Keep the original available for restoration.

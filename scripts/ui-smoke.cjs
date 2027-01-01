@@ -50,9 +50,12 @@ await p.addInitScript(()=>{
  const info=path=>({path,identity:path.toLowerCase(),name:path==="Test VODKA"?"VODKA":"Tequila",exe:path==="Test VODKA"?"vodka.exe":"tequila.exe",stamp:"123",mode:path==="Test VODKA"?"Managed":"Inventory only",folders:["mods"],signals:[]});
  if(cmd==="discover_runners")return [info("Test VODKA"),info("Test Tequila")];
  if(cmd==="inspect_runner")return info(args.path);
+ if(cmd==="build_folder")return args.archive?"fork.zip":"packaged";
  if(cmd==="shared_library"){
    const row={name:"Demo Motel",group:"demo",id:"demo",source:"example",files:["mods/demo.dll"],version:"v1",status:"Installed",path:"Test VODKA"};
-   if(args.action==="buildList")return {active:"example",original:"example",options:["Personal demo"]};
+   if(args.action==="buildLink"){window.savedFork=args.arg;return null}
+   if(args.action==="buildOpen"){window.openedFork=args.arg;return null}
+   if(args.action==="buildList")return {folder:window.savedFork?"packages/demo/personal":null,active:"example",original:"example",options:["Personal demo"]};
    if(args.action==="buildPreview")return {from:"example",token:"abc",files:["Replace demo.dll"]};
    if(args.action==="buildApply"){window.buildTarget=args.arg.target;return null}
    if(args.action==="details")return {history:[],builds:[],profile:"Default"};
@@ -310,7 +313,17 @@ assert.equal(await p.getByText("VODKA · v1 · Installed").count(),0);
 await p.locator(".sharedTitle").click();
 for(const section of ["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses","Runners"])await p.locator(".modTabs").getByRole("button",{name:section,exact:true}).click();
 await p.getByRole("button",{name:"Remove copy"}).waitFor();
-await click("Personal builds");await click("Review switch");await click("Apply switch");await p.getByText("Build switched on this runner.").waitFor();assert.equal(await p.evaluate(()=>window.buildTarget),"Test Tequila");
+await click("Personal builds");
+await click("Import folder");await p.getByText("packaged",{exact:true}).waitFor();await click("Cancel");
+await p.evaluate(()=>window.dispatchEvent(new CustomEvent("modvi-build-drop",{detail:["dropped.zip"]})));
+await p.getByText("dropped.zip").waitFor();await click("Cancel");
+await click("Import ZIP");
+await p.getByLabel("Build name").fill("My patch");await p.getByPlaceholder("1.0-local.1").fill("1.1");await click("Save to library");
+await click("Open builds folder");
+assert.deepEqual(await p.evaluate(()=>window.savedFork),{path:"fork.zip",name:"My patch",version:"1.1",remember:false,target:"Test Tequila",id:"demo"});
+assert.equal(await p.evaluate(()=>window.openedFork.target),"Test Tequila");
+assert.equal(await p.evaluate(()=>window.buildTarget),undefined);
+await click("Review switch");await click("Apply switch");await p.getByText("Build switched on this runner.").waitFor();assert.equal(await p.evaluate(()=>window.buildTarget),"Test Tequila");
 await p.keyboard.press("Escape");
 await p.locator(".sharedTitle").waitFor();
 assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);

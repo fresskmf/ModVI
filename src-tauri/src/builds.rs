@@ -39,16 +39,31 @@ pub(super) fn work_build(
     let mut before = deployed(&lib.mods);
     let mut m = lib.mods.remove(id).ok_or("Package no longer available")?;
     let options = catalog(db, &m)?;
+    let base = m
+        .official
+        .as_ref()
+        .map(|v| &v.manifest)
+        .unwrap_or(&m.manifest);
+    if action == "buildOpen" {
+        let dir = vault::builds_dir(library, base, id)?;
+        let explorer = PathBuf::from(std::env::var_os("WINDIR").ok_or("Windows folder missing")?)
+            .join("explorer.exe");
+        std::process::Command::new(explorer)
+            .arg(dir)
+            .spawn()
+            .map_err(err)?;
+        return Ok(Value::Null);
+    }
     if action == "buildList" {
         let original = m.official.as_ref().map(|v| &v.source).unwrap_or(&m.source);
         return Ok(
-            json!({"original":original,"active":m.source,"dev":options.iter().find(|i|!i.0.is_empty()).map(|i|&i.0),
+            json!({"folder":vault::builds_dir(library,base,id).ok(),"original":original,"active":m.source,"dev":options.iter().find(|i|!i.0.is_empty()).map(|i|&i.0),
      "options":options.iter().map(|(_,v)|&v.source).collect::<Vec<_>>() }),
         );
     }
     if action == "buildLink" {
         let family = group(&m);
-        let clean = link_output(db, library, id, &mut m, &arg["path"])?;
+        let clean = link_output(db, library, id, &mut m, &arg)?;
         let items = lib.linked.entry(family).or_default();
         items.retain(|(_, v)| v.source != clean.source);
         items.insert(0, (m.dev.clone(), clean));
