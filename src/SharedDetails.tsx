@@ -1,3 +1,4 @@
+import Builds from "./Builds";
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {ArrowLeft,FileText} from "lucide-react";
@@ -7,8 +8,8 @@ import {Artwork,modSections} from "./Packages";
 import type {SharedMod} from "./SharedLibrary";
 
 type Details={manifest?:Manifest;profile:string;compatibility:string;history:string[];builds:string[];personal:boolean;fork?:string;pin:boolean;beta:boolean;next?:string};
-type Props={initialSection:string;m:SharedMod;library:string;runnerName:string;panel:React.ReactNode;back:()=>void};
-export default function SharedDetails({initialSection,m,library,runnerName,panel,back}:Props){
+type Props={changed:()=>Promise<void>;initialSection:string;m:SharedMod;library:string;runnerName:string;panel:React.ReactNode;back:()=>void};
+export default function SharedDetails({changed,initialSection,m,library,runnerName,panel,back}:Props){
  const [tab,select]=useState(initialSection),[info,set]=useState<Details>(),[error,fail]=useState("");
  const runner=m.path,id=m.id;
  useEffect(()=>{
@@ -16,7 +17,7 @@ export default function SharedDetails({initialSection,m,library,runnerName,panel
   invoke<Details>("shared_library",{library,paths:[runner],action:"details",arg:{target:runner,id}})
    .then(d=>{if(live)set(d)}).catch(e=>{if(live)fail(String(e))});
   return()=>{live=false}
- },[library,runner,id]);
+ },[library,runner,id,m.source]);
  const manifest=info?.manifest,origin=manifest?.collection;
  const doc={library,runner,id,manifest,readDocument:(file:string)=>invoke<string>("shared_library",{library,paths:[runner],action:"document",arg:{target:runner,id,file}})};
  const settings=m.files.filter(f=>/\.(ini|cfg|json|toml|ya?ml|xml)$/i.test(f));
@@ -33,9 +34,9 @@ export default function SharedDetails({initialSection,m,library,runnerName,panel
     {tab==="Dependencies"&&(origin?<><h2>Collection requirements</h2><p>VISE · Check Frameworks for this runner.</p>{origin.component.requires_prompt_hub&&<p>Requires prompt_hub.luau and prompt_helpers.luau.</p>}{!!origin.component.optional_synergies?.length&&<p>Optional companions · {origin.component.optional_synergies.join(", ")}</p>}</>:<Dependencies source={m.source} manifest={manifest} runner={runner}/>)}
     {tab==="Release notes"&&<><h2>{m.version}</h2>{origin?<><p>{origin.component.summary}</p><code>{origin.commit}</code></>:<Release source={m.source}/>}<Documents {...doc} kind="changes"/></>}
     {tab==="Files"&&<>{manifest?.folder&&<Deployment manifest={manifest}/>}<h2>Managed files · {m.files.length}</h2><p>{runner}</p>{rows(m.files)}</>}
-    {tab==="Settings"&&<><h2>Configuration</h2>{settings.length?rows(settings):<p>No tracked configuration files.</p>}<p>This installation is read-only here. Use Runners to manage copies.</p></>}
+    {tab==="Settings"&&<><h2>Configuration</h2>{settings.length?rows(settings):<p>No tracked configuration files.</p>}<p>Settings are read-only here. Use Runners to manage copies.</p></>}
     {tab==="Versions"&&<><h2>Installed · {m.version}</h2><p>{m.source}</p>{info.pin&&<p>Pinned</p>}{info.next&&<p>Staged · {info.next}</p>}<h4>Rollback history</h4>{info.history.length?rows(info.history):<p>No older versions saved for this installation.</p>}</>}
-    {tab==="Personal builds"&&<><h2>Personal builds</h2>{info.personal&&<p>Personal build active</p>}{info.fork&&<p>{info.fork}</p>}{info.builds.length?rows(info.builds):!info.fork&&<p>No saved builds for this installation.</p>}</>}
+    {tab==="Personal builds"&&<Builds runner={runner} library={library} id={id} changed={changed}/>}
     {tab==="Licenses"&&<Documents {...doc} kind="license"/>}
    </>}
   </aside>

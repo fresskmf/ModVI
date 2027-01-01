@@ -18,14 +18,14 @@ export default function SharedLibrary({revision,filter,library,runners,current,m
  const [query,search]=useState(""),[group,selectMod]=useState(""),[error,fail]=useState(""),[notice,say]=useState("");
  const [busy,wait]=useState(false),[serial,rescan]=useState(0);
  const [plan,review]=useState<{request:Request;details:Plan}>(),[ok,approve]=useState(false);
- const [picks,pick]=useState<Record<string,number>>({});
+ const [picks,pick]=useState<Record<string,string>>({});
  const paths=runners.filter(r=>!r.offline&&!r.review).map(r=>r.path);
  const key=JSON.stringify(paths);
  const name=(p:string)=>{const r=runners.find(r=>r.path===p);return r?label(r):p};
  const call=<T,>(action:string,arg:unknown)=>invoke<T>("shared_library",{action,library,paths,arg});
  useEffect(()=>{
    let live=true;
-   wait(true);fail("");review(undefined);pick({});
+   wait(true);fail("");review(undefined);
    call<Snapshot>("list",null).then(d=>{if(live)set(d)}).catch(e=>{if(live){fail(String(e));set({rows:[],errors:[],matches:[]})}}).finally(()=>{if(live)wait(false)});
    return()=>{live=false}
  },[library,key,serial,revision]);
@@ -51,7 +51,7 @@ export default function SharedLibrary({revision,filter,library,runners,current,m
    rescan(n=>n+1);
  }
  const mods=groups.get(group)||[];
- const index=mods[picks[group]]?picks[group]:Math.max(0,mods.findIndex(v=>v.path===(filter||current)));
+ const index=Math.max(0,mods.findIndex(v=>v.path===(picks[group]||filter||current)));
  const m=mods[index];
  const managed=m&&m.path===current&&runners.some(r=>r.path===current&&available(r)&&r.mode!=="Inventory only");
  const [scroll,remember]=useState(0);
@@ -73,8 +73,8 @@ export default function SharedLibrary({revision,filter,library,runners,current,m
  },[group,managed]);
  const initialSection=picks[group]===undefined?"Overview":"Runners";
  const panel=m&&<div className="sharedBody">
-         <label>Use saved package <select value={index} onChange={e=>pick({...picks,[group]:Number(e.target.value)})}>{mods.map((v,i)=><option key={i} value={i}>{name(v.path)} · {v.version} · {v.files.length} {v.files.length===1?"file":"files"}</option>)}</select></label>
-         <small>{m.source}</small>
+         <label>Selected installation <select value={index} onChange={e=>pick({...picks,[group]:mods[Number(e.target.value)].path})}>{mods.map((v,i)=><option key={i} value={i}>{name(v.path)} · {v.version} · {v.files.length} {v.files.length===1?"file":"files"}</option>)}</select></label>
+         <small>{m.source}</small><small>Select an installation above, then open Personal builds to switch its active build.</small>
          {runners.map(r=>{
            const local=mods.find(v=>v.path===r.path);
            const match=data.matches.some(v=>v.group===group&&v.path===r.path);
@@ -91,7 +91,7 @@ export default function SharedLibrary({revision,filter,library,runners,current,m
  return <section className="packages sharedLibrary">
    {error&&<p role="alert">{error}</p>}
    {notice&&<p role="status">{notice}</p>}
-   {m?managed?<Packages initialSection={initialSection} key={m.id} onBack={back} runnerPanel={panel} initialMod={m.id} page="Library" entries={entries} revision={revision} runner={current} library={library} refresh={refresh}/>:<SharedDetails initialSection={initialSection} key={m.path+m.id+m.version} m={m} library={library} runnerName={name(m.path)} panel={panel} back={back}/>:<>
+   {m?managed?<Packages initialSection={initialSection} key={m.id} onBack={back} runnerPanel={panel} initialMod={m.id} page="Library" entries={entries} revision={revision} runner={current} library={library} refresh={refresh}/>:<SharedDetails initialSection={initialSection} key={m.path+m.id} changed={async()=>{rescan(n=>n+1);if(m.path===current)await refresh()}} m={m} library={library} runnerName={name(m.path)} panel={panel} back={back}/>:<>
    <div className="line"><h1>Library</h1><div className="push"/><button onClick={manage}>{runners.length} runners</button><button aria-label="Refresh library" disabled={busy} onClick={()=>rescan(n=>n+1)}><RefreshCw/></button></div>
    <div className="sharedTools"><span>{shown.length} managed {shown.length===1?"mod":"mods"} · Select a mod to view details</span><label><Search/><input type="search" placeholder="Find a mod or runner" value={query} onChange={e=>search(e.target.value)}/></label></div>
    {data.errors.map(e=><aside key={e.path} className="workCard">{name(e.path)} · {e.message} {e.recovery&&<button disabled={busy} onClick={()=>run(e.path,true)}>Recover</button>}</aside>)}

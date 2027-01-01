@@ -52,6 +52,9 @@ await p.addInitScript(()=>{
  if(cmd==="inspect_runner")return info(args.path);
  if(cmd==="shared_library"){
    const row={name:"Demo Motel",group:"demo",id:"demo",source:"example",files:["mods/demo.dll"],version:"v1",status:"Installed",path:"Test VODKA"};
+   if(args.action==="buildList")return {active:"example",original:"example",options:["Personal demo"]};
+   if(args.action==="buildPreview")return {from:"example",token:"abc",files:["Replace demo.dll"]};
+   if(args.action==="buildApply"){window.buildTarget=args.arg.target;return null}
    if(args.action==="details")return {history:[],builds:[],profile:"Default"};
    if(args.action==="preview")return {...row,token:"proof"};
    if(args.action==="apply"){window.copied=args.arg;return null}
@@ -307,6 +310,7 @@ assert.equal(await p.getByText("VODKA · v1 · Installed").count(),0);
 await p.locator(".sharedTitle").click();
 for(const section of ["Overview","Dependencies","Release notes","Files","Settings","Versions","Personal builds","Licenses","Runners"])await p.locator(".modTabs").getByRole("button",{name:section,exact:true}).click();
 await p.getByRole("button",{name:"Remove copy"}).waitFor();
+await click("Personal builds");await click("Review switch");await click("Apply switch");await p.getByText("Build switched on this runner.").waitFor();assert.equal(await p.evaluate(()=>window.buildTarget),"Test Tequila");
 await p.keyboard.press("Escape");
 await p.locator(".sharedTitle").waitFor();
 assert.equal(await p.evaluate(()=>window.badRunnerCall),undefined);

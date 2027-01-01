@@ -10,6 +10,7 @@ type Files = BTreeMap<String, String>;
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Mod {
+    sidecars: BTreeMap<String, Files>,
     manifest: vault::Manifest,
     previous_settings: Files,
     native: bool,
@@ -32,6 +33,7 @@ struct Mod {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Library {
+    linked: BTreeMap<String, Vec<(String, Version)>>,
     exports: BTreeMap<String, BTreeMap<String, Mod>>,
     activity: Vec<Value>,
     profiles: BTreeMap<String, BTreeMap<String, Mod>>,
@@ -1476,124 +1478,14 @@ fn run_inner(
         }
         "linkDev" => {
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
-            let path = PathBuf::from(arg.as_str().ok_or("Choose a build directory")?);
-            if !path.is_dir() || path.join(".git").exists() {
-                return Err("Select only the packaged build output.".into());
-            }
-            let mut files = Files::new();
-            let original = local(&path)?;
-            let base = m
-                .official
-                .as_ref()
-                .map(|v| &v.manifest)
-                .unwrap_or(&m.manifest);
-            let from_collection = base.collection.is_some();
-            let (mut manifest, data) = if from_collection {
-                component_output(base, &original)?
-            } else {
-                vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?
-            };
-            if manifest.analysis.external_only
-                || manifest.analysis.script != m.manifest.analysis.script
-                || manifest.analysis.plugin != m.manifest.analysis.plugin
-            {
-                return Err(
-                    "Choose a managed build with the same installation destination.".into(),
-                );
-            }
-            for (f, b) in data {
-                if f.split('/').any(|x| x.starts_with('.')) {
-                    return Err("Remove hidden files from build output.".into());
-                }
-                files.insert(f, store(&db, &b)?);
-            }
-            m.dev = path.to_string_lossy().into_owned();
-            let fingerprint = digest(&serde_json::to_vec(&files).map_err(err)?);
-            let source = format!("Personal · {}", &fingerprint[..10]);
-            let build_label = format!("{} · {}", m.name, source.split(" · ").nth(1).unwrap());
-            manifest.folder = if from_collection {
-                format!(
-                    "packages/mod-personal-{}/v-{}",
-                    &digest(id.as_bytes())[..20],
-                    &fingerprint[..20]
-                )
-            } else {
-                vault::plan(&build_label, &original, "", &m.manifest.prefix, &[], &[])?
-                    .0
-                    .folder
-            };
-            vault::save(library, &build_label, &manifest, &original)?;
-            if let Some(old) = m.fork.clone() {
-                if old.source != source && !m.builds.iter().any(|b| b.source == old.source) {
-                    m.builds.insert(0, old)
-                }
-            }
-            if let Some(saved) = m
-                .builds
-                .iter()
-                .find(|v| v.source == source)
-                .or_else(|| m.fork.as_ref().filter(|v| v.source == source))
-            {
-                for (f, h) in &saved.files {
-                    if config(f) {
-                        files.insert(f.clone(), h.clone());
-                    }
-                }
-            }
-            if m.official.is_some() && m.source == source {
-                files = m.files.clone()
-            }
-            m.fork = Some(Version {
-                manifest,
-                source,
-                files,
-            });
+            link_output(&db, library, id, m, &arg)?;
         }
         "switchBuild" => {
             let m = lib.mods.get_mut(id).ok_or("Missing mod")?;
             if m.pin || issues.contains_key(id) || m.next.is_some() {
                 return Err("Resolve edits, discard staged updates and unpin first.".into());
             }
-            let current = Version {
-                manifest: m.manifest.clone(),
-                source: m.source.clone(),
-                files: m.files.clone(),
-            };
-            if m.official.is_some() {
-                m.builds.retain(|b| b.source != current.source);
-                m.builds.insert(0, current.clone());
-                if let Some(fork) = &mut m.fork
-                    && fork.source == current.source
-                {
-                    *fork = current.clone()
-                }
-            }
-            let next = if arg == "official" {
-                m.official.take().ok_or("No original package")?
-            } else {
-                if m.official.is_none() {
-                    m.official = Some(current);
-                }
-                if arg == "fork" {
-                    let linked = m.fork.clone().ok_or("Link a build first")?;
-                    m.builds
-                        .iter()
-                        .find(|b| b.source == linked.source)
-                        .cloned()
-                        .unwrap_or(linked)
-                } else {
-                    m.builds
-                        .iter()
-                        .find(|b| b.source == arg)
-                        .cloned()
-                        .ok_or("Build unavailable")?
-                }
-            };
-            m.parked.retain(|f| next.files.contains_key(f));
-            m.previous_settings.clear();
-            m.files = next.files;
-            m.manifest = next.manifest;
-            m.source = next.source;
+            select_build(m, &arg)?;
         }
         "stage" | "quickUpdate" => {
             let quick = action == "quickUpdate";
@@ -2972,4 +2864,132 @@ pub fn logical_inventory(runner: PathBuf, library: PathBuf) -> Result<Vec<Value>
         rows.push(json!({"id":id,"name":m.name,"source":m.source,"folder":m.manifest.folder,"files":files}));
     }
     Ok(rows)
+}
+
+fn link_output(
+    db: &Connection,
+    library: &Path,
+    id: &str,
+    m: &mut Mod,
+    arg: &Value,
+) -> Result<Version> {
+    let path = PathBuf::from(arg.as_str().ok_or("Choose a build directory")?);
+    if !path.is_dir() || path.join(".git").exists() {
+        return Err("Select only the packaged build output.".into());
+    }
+    let mut files = Files::new();
+    let original = local(&path)?;
+    let base = m
+        .official
+        .as_ref()
+        .map(|v| &v.manifest)
+        .unwrap_or(&m.manifest);
+    let from_collection = base.collection.is_some();
+    let (mut manifest, data) = if from_collection {
+        component_output(base, &original)?
+    } else {
+        vault::plan(&m.source, &original, "", &m.manifest.prefix, &[], &[])?
+    };
+    if manifest.analysis.external_only
+        || manifest.analysis.script != m.manifest.analysis.script
+        || manifest.analysis.plugin != m.manifest.analysis.plugin
+    {
+        return Err("Choose a managed build with the same installation destination.".into());
+    }
+    for (f, b) in data {
+        if f.split('/').any(|x| x.starts_with('.')) {
+            return Err("Remove hidden files from build output.".into());
+        }
+        files.insert(f, store(db, &b)?);
+    }
+    m.dev = path.to_string_lossy().into_owned();
+    let fingerprint = digest(&serde_json::to_vec(&files).map_err(err)?);
+    let source = format!("Personal · {}", &fingerprint[..10]);
+    let build_label = format!("{} · {}", m.name, source.split(" · ").nth(1).unwrap());
+    manifest.folder = if from_collection {
+        format!(
+            "packages/mod-personal-{}/v-{}",
+            &digest(id.as_bytes())[..20],
+            &fingerprint[..20]
+        )
+    } else {
+        vault::plan(&build_label, &original, "", &m.manifest.prefix, &[], &[])?
+            .0
+            .folder
+    };
+    vault::save(library, &build_label, &manifest, &original)?;
+    let clean = Version {
+        manifest: manifest.clone(),
+        source: source.clone(),
+        files: files.clone(),
+    };
+    if let Some(old) = m.fork.clone() {
+        if old.source != source && !m.builds.iter().any(|b| b.source == old.source) {
+            m.builds.insert(0, old)
+        }
+    }
+    if let Some(saved) = m
+        .builds
+        .iter()
+        .find(|v| v.source == source)
+        .or_else(|| m.fork.as_ref().filter(|v| v.source == source))
+    {
+        for (f, h) in &saved.files {
+            if config(f) {
+                files.insert(f.clone(), h.clone());
+            }
+        }
+    }
+    if m.official.is_some() && m.source == source {
+        files = m.files.clone()
+    }
+    m.fork = Some(Version {
+        manifest,
+        source,
+        files,
+    });
+    Ok(clean)
+}
+fn select_build(m: &mut Mod, arg: &Value) -> Result<()> {
+    let current = Version {
+        manifest: m.manifest.clone(),
+        source: m.source.clone(),
+        files: m.files.clone(),
+    };
+    if m.official.is_some() {
+        m.builds.retain(|b| b.source != current.source);
+        m.builds.insert(0, current.clone());
+        if let Some(fork) = &mut m.fork
+            && fork.source == current.source
+        {
+            *fork = current.clone()
+        }
+    }
+    let next = if arg == "official" {
+        m.official.take().ok_or("No original package")?
+    } else {
+        if m.official.is_none() {
+            m.official = Some(current);
+        }
+        if arg == "fork" {
+            let linked = m.fork.clone().ok_or("Link a build first")?;
+            m.builds
+                .iter()
+                .find(|b| b.source == linked.source)
+                .cloned()
+                .unwrap_or(linked)
+        } else {
+            m.builds
+                .iter()
+                .find(|b| b.source == *arg)
+                .cloned()
+                .ok_or("Build unavailable")?
+        }
+    };
+    m.parked.retain(|f| next.files.contains_key(f));
+    m.previous_settings.clear();
+    m.files = next.files;
+    m.manifest = next.manifest;
+    m.source = next.source;
+    Ok(())
 }

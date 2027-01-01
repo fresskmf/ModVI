@@ -1,4 +1,6 @@
 use super::*;
+#[path = "builds.rs"]
+mod builds;
 use std::collections::BTreeSet;
 use std::path::Component;
 fn state(db: &Connection, path: &Path) -> Result<Library> {
@@ -13,15 +15,19 @@ fn state(db: &Connection, path: &Path) -> Result<Library> {
     serde_json::from_str(value.as_deref().unwrap_or("{}")).map_err(err)
 }
 fn group(m: &Mod) -> String {
-    if let Some(c) = &m.manifest.collection {
+    let (manifest, source, files) = m
+        .official
+        .as_ref()
+        .map(|v| (&v.manifest, &v.source, &v.files))
+        .unwrap_or((&m.manifest, &m.source, &m.files));
+    if let Some(c) = &manifest.collection {
         return c.key();
     }
-    let repo = m.source.split(" · ").next().unwrap_or("");
+    let repo = source.split(" · ").next().unwrap_or("");
     if repo.starts_with("https://github.com/") {
         return repo.trim_end_matches('/').to_lowercase();
     }
-    let files = m
-        .files
+    let files = files
         .keys()
         .filter(|f| !config(f))
         .map(|k| k.rsplit('/').next().unwrap().to_lowercase())
@@ -29,6 +35,9 @@ fn group(m: &Mod) -> String {
     format!("local:{}:{}", m.name.to_lowercase(), files.join("|"))
 }
 fn version(m: &Mod) -> String {
+    if m.official.is_some() {
+        return m.source.clone();
+    }
     if let Some(c) = &m.manifest.collection {
         return c.component.version.clone();
     }
@@ -145,6 +154,9 @@ fn checked(root: &Path, rel: &str) -> Result<bool> {
     Ok(true)
 }
 fn checks(root: &Path, m: &Mod, remove: bool) -> Result<()> {
+    layout(root, m, remove, None)
+}
+fn layout(root: &Path, m: &Mod, remove: bool, replacing: Option<&Files>) -> Result<()> {
     if m.files.is_empty()
         || !m.manifest.analysis.installers.is_empty()
         || m.manifest.analysis.external_only
@@ -224,11 +236,15 @@ fn checks(root: &Path, m: &Mod, remove: bool) -> Result<()> {
                 return Err(format!("Changed or missing: {rel}. Review manually."));
             }
         } else {
-            if checked(root, &rel)? || checked(root, &format!("{rel}.disabled"))? {
+            let owned = replacing.is_some_and(|f| f.contains_key(k));
+            if (!owned && checked(root, &rel)?) || checked(root, &format!("{rel}.disabled"))? {
                 return Err(format!("Already present: {rel}"));
             }
             if lower.ends_with(".asi") || lower.ends_with(".dll") {
                 for dir in ["mods", "plugins"] {
+                    if owned && rel == format!("{dir}/{name}") {
+                        continue;
+                    }
                     if checked(root, &format!("{dir}/{name}"))? {
                         return Err(format!("Already present in {dir}: {name}"));
                     }
@@ -447,6 +463,13 @@ fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result
             .map_err(err)?;
         return Ok(Value::Null);
     }
+    if matches!(
+        action,
+        "buildList" | "buildLink" | "buildPreview" | "buildApply"
+    ) {
+        reserve_check(&db, &root, &[])?;
+        return builds::work_build(&db, library, &root, lib, action, arg);
+    }
     let from = PathBuf::from(arg["from"].as_str().ok_or("Select a source")?);
     if !(crate::runner_name(&from).is_some() || tequila(&from)) || !paths.contains(&from) {
         return Err("Source not registered".into());
@@ -492,6 +515,11 @@ fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result
         for h in m.files.values() {
             blob(&db, h)?;
         }
+        if let Some(v) = &m.official {
+            for hash in v.files.values() {
+                blob(&db, hash)?;
+            }
+        }
         m.disabled = false;
         m.native = false;
         m.parked.clear();
@@ -500,9 +528,8 @@ fn work(library: &Path, paths: Vec<PathBuf>, action: &str, arg: Value) -> Result
         m.previous_settings.clear();
         m.builds.clear();
         m.dev.clear();
-        m.pin |= m.official.is_some() || m.fork.is_some();
+        m.sidecars.clear();
         m.fork = None;
-        m.official = None;
         let new_id = format!("shared-{}", digest(group(&m).as_bytes()));
         lib.mods.insert(new_id, m.clone());
     }
@@ -622,6 +649,129 @@ mod tests {
         checks(root, &m, false).unwrap();
         m.files.insert("xinput1_4.dll".into(), "f".into());
         assert!(checks(root, &m, false).is_err());
+    }
+    #[test]
+    fn independent_builds() {
+        let temp = tempfile::tempdir().unwrap();
+        let a = temp.path().join("vodka");
+        let b = temp.path().join("portable");
+        let lib = temp.path().join("lib");
+        let out = temp.path().join("out");
+        fs::create_dir(&lib).unwrap();
+        for dir in [&a, &b, &out] {
+            fs::create_dir_all(dir.join("plugins")).unwrap();
+        }
+        fs::write(a.join("vodka.exe"), []).unwrap();
+        for f in [
+            "tequila.exe",
+            "tequila-portable.txt",
+            "tequila-launcher.exe",
+            "vise_core.dll",
+        ] {
+            fs::write(b.join(f), []).unwrap()
+        }
+        let bytes = |env: &str| {
+            std::env::var_os(env)
+                .map(|p| fs::read(p).unwrap())
+                .unwrap_or_else(|| env.as_bytes().to_vec())
+        };
+        let original = bytes("MODVI_TEST_ORIGINAL_ASI");
+        let custom = bytes("MODVI_TEST_PERSONAL_ASI");
+        assert_ne!(original, custom);
+        let file = "plugins/demo.asi";
+        fs::write(out.join(file), &custom).unwrap();
+        let db = database(&lib).unwrap();
+        let call = |action, arg| work(&lib, vec![a.clone(), b.clone()], action, arg);
+        call("list", Value::Null).unwrap();
+        let mut state = Library::default();
+        let source = "https://github.com/demo/test · 1.0 · demo.zip";
+        let (manifest, data) = vault::plan(
+            source,
+            &vec![(file.to_owned(), original.clone())],
+            "",
+            "",
+            &[],
+            &[],
+        )
+        .unwrap();
+        let mut m = Mod {
+            name: "Demo".into(),
+            source: source.into(),
+            manifest,
+            ..Default::default()
+        };
+        for (k, v) in data {
+            m.files.insert(k, store(&db, &v).unwrap());
+        }
+        fs::write(a.join(file), &original).unwrap();
+        state.mods.insert("test".into(), m);
+        db.execute(
+            "INSERT INTO managed VALUES(?1,?2)",
+            params![
+                a.canonicalize().unwrap().to_string_lossy(),
+                serde_json::to_string(&state).unwrap()
+            ],
+        )
+        .unwrap();
+        let mut transfer = json!({"target":b,"from":a,"id":"test"});
+        transfer["token"] = call("preview", transfer.clone()).unwrap()["token"].clone();
+        call("apply", transfer).unwrap();
+        let row = call("list", Value::Null).unwrap()["rows"][1].clone();
+        let mut req = json!({"target":b,"id":row["id"],"settings":true});
+        call("buildLink", json!({"target":a,"id":"test","path":out})).unwrap();
+        let fork = call("buildList", req.clone()).unwrap()["options"][0].clone();
+        assert!(fork.as_str().unwrap().starts_with("Personal"));
+        req["choice"] = fork.clone();
+        let ini = b.join("plugins/demo.ini");
+        fs::write(&ini, b"original").unwrap();
+        let switch = |r: &mut Value| {
+            r["token"] = call("buildPreview", r.clone()).unwrap()["token"].clone();
+            call("buildApply", r.clone()).unwrap();
+        };
+        req["token"] = call("buildPreview", req.clone()).unwrap()["token"].clone();
+        fs::write(&ini, b"edited").unwrap();
+        assert!(call("buildApply", req.clone()).is_err());
+        fs::create_dir_all(b.join("mods")).unwrap();
+        fs::write(b.join("mods/demo.asi"), []).unwrap();
+        assert!(call("buildPreview", req.clone()).is_err());
+        fs::remove_file(b.join("mods/demo.asi")).unwrap();
+        assert_eq!(fs::read(b.join(file)).unwrap(), original);
+        switch(&mut req);
+        assert_eq!(fs::read(a.join(file)).unwrap(), original);
+        assert_eq!(fs::read(b.join(file)).unwrap(), custom);
+        assert_eq!(
+            call("list", Value::Null).unwrap()["rows"][1]["group"],
+            row["group"]
+        );
+        fs::write(&ini, b"custom").unwrap();
+        req["choice"] = json!(source);
+        switch(&mut req);
+        assert_eq!(fs::read(b.join(file)).unwrap(), original);
+        assert_eq!(fs::read(&ini).unwrap(), b"edited");
+        req["choice"] = fork;
+        switch(&mut req);
+        assert_eq!(fs::read(&ini).unwrap(), b"custom");
+        fs::write(out.join(file), b"revision").unwrap();
+        call("buildLink", json!({"target":b,"id":row["id"],"path":out})).unwrap();
+        let mut r = json!({"target":a,"id":"test"});
+        r["choice"] = call("buildList", r.clone()).unwrap()["options"][0].clone();
+        switch(&mut r);
+        assert_eq!(fs::read(a.join(file)).unwrap(), b"revision");
+        assert_eq!(fs::read(b.join(file)).unwrap(), custom);
+
+        let c = temp.path().join("third");
+        fs::create_dir(&c).unwrap();
+        fs::write(c.join("vodka.exe"), []).unwrap();
+        let copy = |action, arg| work(&lib, vec![a.clone(), c.clone()], action, arg);
+        let mut transfer = json!({"target":c,"from":a,"id":"test"});
+        transfer["token"] = copy("preview", transfer.clone()).unwrap()["token"].clone();
+        copy("apply", transfer).unwrap();
+        let id = copy("list", Value::Null).unwrap()["rows"][1]["id"].clone();
+        let mut restore = json!({"target":c,"id":id,"choice":source});
+        restore["token"] = copy("buildPreview", restore.clone()).unwrap()["token"].clone();
+        copy("buildApply", restore).unwrap();
+        assert_eq!(fs::read(c.join(file)).unwrap(), original);
+        assert_eq!(fs::read(a.join(file)).unwrap(), b"revision");
     }
     #[test]
     fn transfer_roundtrip() {

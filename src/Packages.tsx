@@ -1,3 +1,4 @@
+import Builds from "./Builds";
 import {Activity,ArrowRightLeft,ChevronDown,CheckCircle2,FolderOpen,HardDrive,History,Layers,Plus,SlidersHorizontal,PackageCheck,ArrowLeft,ChevronRight,Star,Search,LayoutGrid,List,Table2,RefreshCw,GitFork,FileText} from "lucide-react";
 import {updateLabel} from "./compareCollection";
 import {openCollection,type Catalog} from "./Collection";
@@ -324,15 +325,7 @@ export default function Packages({initialSection,onBack,runnerPanel,initialMod,r
  {!m.history.length&&<small>No older official versions saved.</small>}
  {m.official&&<small>Restore the original to manage official versions.</small>}
  </>}
- {tab==="Personal builds"&&<><h2>Personal builds</h2>
-  {m.builds.filter(b=>b.manifest?.collection&&b.source!==m.source).map(b=><button key={b.source} disabled={m.pin} onClick={()=>run("switchBuild",id,b.source,"Switch to the collection variant and retain the original?")}>Use {b.manifest?.collection?.component.name} · {b.manifest?.collection?.component.version}</button>)}
- <p>Choose only your packaged output. Linking makes a preview copy.{origin&&" Include only this component’s runtime files with the original relative paths."}</p>
- <button onClick={async()=>{try{const path=await invoke<string|null>("build_folder");if(path)await run("linkDev",id,path)}catch(e){setError(String(e))}}}>Link folder</button>
- {m.fork&&<><code>{m.dev}</code><button onClick={()=>run("linkDev",id,m.dev)}>Refresh preview</button>
- {Object.entries(m.fork.files).map(([f,h])=><code key={f}>{m.files[f]===h?"Same":m.files[f]?"Changed":"New"} · {f}</code>)}
- <p>{m.fork.source}</p><button disabled={m.pin} onClick={()=>run("switchBuild",id,"fork","Use this trusted personal build with its own settings?")}>Use personal build</button>
- {m.builds.filter(b=>!b.manifest?.collection&&b.source!==m.fork?.source&&b.source!==m.source).map(b=><button key={b.source} disabled={m.pin} onClick={()=>run("switchBuild",id,b.source,"Restore this personal build and its settings?")}>Restore {b.source}</button>)}</>}
- {m.official&&<button onClick={()=>run("switchBuild",id,"official","Restore the original package?")}>Restore original</button>}</>}
+ {tab==="Personal builds"&&<Builds key={runner+id} runner={runner} library={library} id={id} changed={async()=>{await run();await refresh()}}/>}
  </aside></div>:<>
  <div className="line"><h1>{page}</h1><button onClick={()=>void refresh()}><RefreshCw/> Rescan</button></div>
  {home&&<>

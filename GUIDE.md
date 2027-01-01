@@ -14,19 +14,29 @@ Select portable Tequila, then use **Add mod** to inspect a single local package,
 
 Open **Frameworks** to check Classic and Native VISE core files, ViceHook and the Luau plugin. For portable Tequila, close the game, back up the runner, then choose **Install VISE** in ModVI. Confirm the version and directory containing tequila.exe. ModVI verifies the official bundle and runs its installer without the trainer. No game launcher is required. It targets the runner root only. The separate native folder is detection only. Select **Recheck** to refresh release notes and check for updates. Review disabled proxies, marketplace conflicts or unverified existing files before retrying. If checking from an import preview, return to the import to rebuild its checks. File detection does not prove that a plugin is loaded.
 
-Tequila direct imports use the same ownership checks and recovery journal as transfers. Existing files, publisher setups and direct collection installation are unsupported. **Remove copy** removes only an unchanged ModVI installation and its tracked settings after approval. Tequila controls its framework, activation and updates.
+Tequila direct imports use the same ownership checks and recovery journal as transfers. Existing files, publisher setups and direct collection installation are unsupported. **Remove copy** removes only an unchanged ModVI installation and its tracked settings after approval. Check activation separately.
 
 ## Install an existing mod on another runner
 
-Open a shared Library row to see Overview, Dependencies, Release notes, Files, Settings, Versions, Personal builds, Licenses and Runners. Back to Library or Escape restores your search. Editing is available for the active fully managed runner. Tequila and other inactive installations show saved details with transfer actions under Runners.
+Open a shared Library row to see Overview, Dependencies, Release notes, Files, Settings, Versions, Personal builds, Licenses and Runners. Back to Library or Escape restores your search. Editing is available for the active fully managed runner. Supported installations including portable Tequila also allow reviewed build switches.
 
 With multiple registered installations, Library opens on **All runners**. Select any registered runner to filter managed installations. Switching to Tequila keeps the shared library accessible. A mod can have different saved versions and settings on each runner.
 
-1. Select a mod to open its tabbed page. Choose **Runners** to compare destinations. Choose a source under **Use saved package**. The list groups managed records by collection component, GitHub repository or local package name and runtime filenames. Similar names on disk alone cannot establish ownership.
+1. Select a mod to open its tabbed page. Choose **Runners** to compare destinations. Choose a source under **Selected installation**. The list groups managed records by collection component, GitHub repository or local package name and runtime filenames. Similar names on disk alone cannot establish ownership.
 2. Select **Install on** beside a runner. Review the destination, version and files. The transfer uses verified library content, including tracked settings. It does not fetch another ZIP, clone profiles, transfer version history or install frameworks.
 3. Close the game and launchers, back up settings, and approve this destination. Repeat for another installation if desired. **Installed** means the saved file hashes match. Verify activation and compatibility separately in the destination launcher.
 
 Copies on managed runners can be managed independently. For portable Tequila, use **Remove copy** to review removal of unchanged ModVI transfers and their tracked settings. Activation and other externally installed packages remain outside ModVI’s transfer controls. The transfer never writes the marketplace manifest. A matching external file, missing loader, unsupported layout, unresolved settings change or protected path can block a transfer. Resolve the warning before retrying. Use Recover after an interrupted change.
+
+## Switch builds without uninstalling
+
+Open the mod in **Library**. Under **Runners**, choose **Selected installation** to pick the copy you want to change. Check the folder shown on **Personal builds**. The active import runner stays the same.
+
+1. **Link folder** saves a snapshot of the packaged output, for example a folder containing `plugins/Example.asi`. Select the package root, not a source checkout. Linking leaves live files alone. Matching installations in the same library can use the snapshot. Refresh build saves revisions without activating them.
+2. Close the game and runner. Back up settings. Choose **Review switch** next to a saved build, check the destination and file list, then **Apply switch**. One build runs per installation. Other runners stay unchanged.
+3. Choose **Original** and review the switch to return to the saved release. Restore it before applying upstream updates. Transferring an active personal build to a new runner also retains its original for switching back.
+
+ModVI saves edits to tracked settings when switching. The INI option keeps separate snapshots of an existing same-name INI beside an ASI or DLL with the same path in both builds. The first switch keeps the current values. Later switches can restore that build’s previous values. Uncheck it to leave generated INIs alone. Other generated files stay outside this feature. Enable disabled copies and resolve pins, staged updates and conflicts before switching. Earlier linked builds may need **Link folder** once to share them across runners.
 
 ## Register and switch runners
 

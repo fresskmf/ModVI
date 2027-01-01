@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.36 — Personal builds across runners
+
+- Link packaged output once and review a build switch independently on VODKA or portable Tequila. Keep the original available for restoration.
+- Preserve per-build settings, including optional snapshots of matching plugin INI files. Recheck files before switching. Back up your library before upgrading.
+
 ## 0.9.35 — Tabbed mod pages in the shared Library
 
 - Open a mod directly from All runners or a filtered list. Back and Escape preserve the search.
